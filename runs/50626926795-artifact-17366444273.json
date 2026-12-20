@@ -1,0 +1,45 @@
+{
+  "ticket": "#1",
+  "model": "claude-haiku-5-5",
+  "runUrl": "https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50626926795",
+  "runtime": "claude-code",
+  "cliVersion": "2.1.352",
+  "turns": 16,
+  "costUsd": 0.006953445,
+  "durationMs": 45782,
+  "modelRequests": 8,
+  "baseSha": "49b972cdd02283c9be72e7f7e5a09a7f554d6e58",
+  "decision": "implement",
+  "outcome": "pr",
+  "reason": "ready for review",
+  "risk": "R0",
+  "checks": [
+    {
+      "name": "lint",
+      "passed": true
+    },
+    {
+      "name": "format:check",
+      "passed": true
+    },
+    {
+      "name": "type-check",
+      "passed": true
+    },
+    {
+      "name": "test",
+      "passed": true
+    },
+    {
+      "name": "build",
+      "passed": true
+    },
+    {
+      "name": "test:e2e",
+      "passed": true
+    }
+  ],
+  "createdAt": "2026-12-20T12:57:56Z",
+  "issueUrl": "https://github.com/pedromagalhaes/ai-delivery-sandbox/issues/1",
+  "prUrl": "https://github.com/pedromagalhaes/ai-delivery-sandbox/pull/3"
+}
