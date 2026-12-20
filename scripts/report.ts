@@ -28,6 +28,9 @@ export interface RunInfo {
   durationMs?: number | null
   modelRequests?: number | null
   baseSha?: string
+  createdAt?: string
+  issueUrl?: string
+  prUrl?: string | null
 }
 
 export interface RunRecord extends RunInfo {
@@ -87,6 +90,7 @@ export function buildRunRecord(
     reason: decision.reason,
     risk: gate?.level ?? null,
     checks,
+    prUrl: run.prUrl || null,
   }
 }
 

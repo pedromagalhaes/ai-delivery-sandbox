@@ -61,6 +61,9 @@ if [[ "$OUTCOME" == pr || "$OUTCOME" == pr_draft ]]; then
   gh pr edit "$PR_URL" --repo "$REPO" --add-label "risk:$LEVEL" >/dev/null
 fi
 
+# The run record step after this script links the PR.
+echo "PR_URL=$PR_URL" >> "$GITHUB_ENV"
+
 OUTCOME="$OUTCOME" PR_URL="$PR_URL" $REPORT comment > "$RUNNER_TEMP/comment.md"
 if [[ -n "$NOTE" ]]; then printf '\n\n%s\n' "$NOTE" >> "$RUNNER_TEMP/comment.md"; fi
 gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md" >/dev/null
