@@ -1,0 +1,18 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`SiteFooter > matches the snapshot 1`] = `
+"<footer data-v-9e8c51f1="" class="footer" data-testid="section-footer">
+  <div data-v-9e8c51f1="" class="container footer__inner">
+    <div data-v-9e8c51f1="">
+      <p data-v-9e8c51f1="" class="footer__brand">Northlight Festival</p>
+      <p data-v-9e8c51f1="" class="footer__tagline">A sandbox event. Not a real festival.</p>
+    </div>
+    <ul data-v-9e8c51f1="" class="footer__links">
+      <li data-v-9e8c51f1=""><a data-v-9e8c51f1="" href="#privacy">Privacy</a></li>
+      <li data-v-9e8c51f1=""><a data-v-9e8c51f1="" href="#imprint">Imprint</a></li>
+      <li data-v-9e8c51f1=""><a data-v-9e8c51f1="" href="mailto:hello@example.com">Contact</a></li>
+    </ul>
+    <p data-v-9e8c51f1="" class="footer__copyright">© 2025 Northlight Festival</p>
+  </div>
+</footer>"
+`;

@@ -1,0 +1,64 @@
+name: Change request
+description: Ask for a change to the Northlight Festival page
+title: "[Change] "
+labels: ["type:change-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe what you'd like changed, in your own words. No technical knowledge needed.
+        Screenshots help a lot.
+  - type: dropdown
+    id: team
+    attributes:
+      label: Team
+      options:
+        - Marketing
+        - Brand
+        - Product
+        - Programme
+        - Operations
+        - Ticketing
+        - Partnerships
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Request type
+      options:
+        - Text or content change
+        - Look and feel
+        - Something is broken
+        - New small feature
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the change
+      placeholder: What should change, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: What happens now
+      placeholder: For problems - what do you see? On which device or browser?
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+      placeholder: How will you know it's done?
+  - type: input
+    id: location
+    attributes:
+      label: Where on the page
+      placeholder: e.g. top of the page, programme, FAQ, footer
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Screenshots or links
+      placeholder: Paste or drag screenshots here

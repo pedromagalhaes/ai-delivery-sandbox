@@ -1,0 +1,25 @@
+name: Revoke approval on edit
+
+# The ai-pilot label approves the issue text as it was when it was added.
+on:
+  issues:
+    types: [edited]
+
+permissions:
+  issues: write
+
+jobs:
+  revoke:
+    if: >-
+      contains(github.event.issue.labels.*.name, 'ai-pilot') &&
+      (github.event.changes.title != null || github.event.changes.body != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove the ai-pilot label and explain why
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --remove-label ai-pilot
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "The title or description changed after this issue was approved, so the \`ai-pilot\` label was removed. A maintainer needs to read the new text and add the label again before the agent picks it up."
