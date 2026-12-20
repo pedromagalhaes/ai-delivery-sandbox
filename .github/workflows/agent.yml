@@ -265,6 +265,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # Lets the failure report reach the issue even when the App token can't be created.
+      issues: write
     steps:
       - name: Create GitHub App token
         id: app-token
@@ -348,13 +350,14 @@ jobs:
         run: bash "$TRUSTED/scripts/publish.sh"
 
       - name: Write the run record
-        if: always()
+        # TRUSTED is unset when the job failed before assembling the run.
+        if: always() && env.TRUSTED != ''
         env:
           BASE_SHA: ${{ needs.intake.outputs.base-sha }}
         run: node "$TRUSTED/scripts/report-cli.ts" run-json > "$RUNNER_TEMP/run.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && env.TRUSTED != ''
         with:
           name: run-record
           path: ${{ runner.temp }}/run.json
@@ -363,7 +366,7 @@ jobs:
       - name: Report failure on the issue
         if: failure()
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "The pipeline failed before finishing. A developer needs to look at the [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." || true
           gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --remove-label ai-pilot --remove-label status:implementing --add-label status:failed || true
