@@ -26,17 +26,22 @@ jobs:
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=run-record&per_page=100" \
-            --jq '.artifacts[] | select(.expired | not) | [.workflow_run.id, .created_at] | @tsv' |
-          while IFS=$'\t' read -r run_id created_at; do
-            attempt="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.run_attempt')"
+            --jq '.artifacts[] | select(.expired | not) | [.id, .workflow_run.id, .created_at] | @tsv' |
+          while IFS=$'\t' read -r artifact_id run_id created_at; do
             dir="$(mktemp -d)"
-            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name run-record --dir "$dir"
+            # A run can upload several run-record artifacts (one per attempt), so go by artifact id.
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$dir/record.zip" </dev/null
+            unzip -q "$dir/record.zip" -d "$dir"
+            if ! jq -e 'type == "object" and has("ticket")' "$dir/run.json" >/dev/null 2>&1; then
+              echo "Skipping artifact $artifact_id of run $run_id: empty or invalid record"
+              continue
+            fi
             issue="$(jq -r '.ticket | ltrimstr("#")' "$dir/run.json")"
-            pr_url="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "ai/issue-$issue" --state all --json url --jq '.[0].url // ""')"
+            pr_url="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "ai/issue-$issue" --state all --json url --jq '.[0].url // ""' </dev/null)"
             jq --arg created "$created_at" \
                --arg issue_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$issue" \
                --arg pr_url "$pr_url" \
                '.createdAt //= $created | .issueUrl //= $issue_url | .prUrl //= (if $pr_url == "" then null else $pr_url end)' \
                "$dir/run.json" > "$dir/record.json"
-            bash scripts/append-run-log.sh "$dir/record.json" "$run_id-$attempt"
+            bash scripts/append-run-log.sh "$dir/record.json" "$run_id-artifact-$artifact_id" </dev/null
           done
