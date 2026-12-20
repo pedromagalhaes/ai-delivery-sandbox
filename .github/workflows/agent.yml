@@ -268,6 +268,11 @@ jobs:
       # Lets the failure report reach the issue even when the App token can't be created.
       issues: write
     steps:
+      - name: Note the run time and issue
+        run: |
+          echo "CREATED_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+          echo "ISSUE_URL=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$ISSUE" >> "$GITHUB_ENV"
+
       - name: Create GitHub App token
         id: app-token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -355,6 +360,13 @@ jobs:
         env:
           BASE_SHA: ${{ needs.intake.outputs.base-sha }}
         run: node "$TRUSTED/scripts/report-cli.ts" run-json > "$RUNNER_TEMP/run.json"
+
+      - name: Append to the run log
+        # The PR and comment are already out, so a failed log write only warns.
+        if: always() && env.TRUSTED != '' && steps.app-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash "$TRUSTED/scripts/append-run-log.sh" "$RUNNER_TEMP/run.json" || echo "::warning::Could not append this run to the run-log branch"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && env.TRUSTED != ''

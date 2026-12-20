@@ -197,6 +197,26 @@ describe('run record', () => {
     })
   })
 
+  it('records when the run happened and links its issue and PR', () => {
+    const base = {
+      ...run,
+      createdAt: '2026-12-20T13:00:00Z',
+      issueUrl: 'https://github.com/o/r/issues/7',
+    }
+    const decision = { outcome: 'pr' as const, reason: 'ready for review' }
+    const withPr = buildRunRecord('#7', result, gate('R1'), passing, decision, {
+      ...base,
+      prUrl: 'https://github.com/o/r/pull/8',
+    })
+    expect(withPr).toMatchObject({
+      createdAt: '2026-12-20T13:00:00Z',
+      issueUrl: 'https://github.com/o/r/issues/7',
+      prUrl: 'https://github.com/o/r/pull/8',
+    })
+    const noPr = buildRunRecord('#7', result, gate('R1'), passing, decision, { ...base, prUrl: '' })
+    expect(noPr.prUrl).toBeNull()
+  })
+
   it('shows the run details in the PR body', () => {
     const body = buildPrBody(ticket, result, gate('R1'), passing, 'pr', {
       ...run,

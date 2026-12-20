@@ -34,6 +34,9 @@ const run: RunInfo = {
   ...parseCliOutput(read('agent-run.json')),
   modelRequests: countModelRequests(read('proxy-log.jsonl')),
   baseSha: process.env.BASE_SHA,
+  createdAt: process.env.CREATED_AT,
+  issueUrl: process.env.ISSUE_URL,
+  prUrl: process.env.PR_URL,
 }
 
 const decision = decide(result, gate, checks, false)
