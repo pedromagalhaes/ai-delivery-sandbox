@@ -1,18 +1,41 @@
-# Jira intake pilot
+# Jira intake in GitHub Actions
 
 The [read-only workflow](../.github/workflows/jira-intake.yml) accepts a ticket key
 through GitHub Actions. It reads the ticket directly from Jira Cloud REST v3,
 checks the returned key and project, resolves the three custom fields by name
 and converts paragraphs and lists to plain text. The normalized ticket stays
-in memory. Logs show only the allowed target and criteria line count on success.
+in memory. The script reports the target and criteria line count on success.
 Use fictional tickets only. Dispatch inputs may be visible on GitHub.
 
 This workflow cannot start the agent, change Jira, create a PR or append to
 the public run log. The GitHub Issues pipeline remains independent.
 
-## Manual check
+## Verified demo
 
-1. After review and merge to main, set the Actions variable `JIRA_CLOUD_ID`
+On 21 December 2026, both checks for the fictional NAU-4 homepage request passed.
+The [manual preview](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50812865059)
+read it in To Do. The [automatic run](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50815758694)
+followed the transition to Ready for AI. Both reported `nau-web` and four criteria lines.
+The ticket remains in Jira. The site only displays delivery records.
+
+## Form fields
+
+The [reader](../scripts/jira.ts) matches custom fields by name. Jira field IDs
+can differ between sites. Use the NAU project and a fictional ticket.
+
+| Field | Expected value |
+|---|---|
+| Summary and Description | Non-empty title and description |
+| Request type | Single selection, for example Content update |
+| Acceptance criteria | Multiline text or a list. The reader counts non-empty lines. |
+| Target repository | Single selection of `nau-web`, `nau-lib-ui`, `nau-lib-core` or `Not sure`. An empty selection is allowed. |
+
+The reader rejects missing or ambiguous custom field definitions. It treats an
+empty selection and **Not sure** as unassigned. Neither starts discovery today.
+
+## Manual check on a new installation
+
+1. With the workflow on main, set the Actions variable `JIRA_CLOUD_ID`
    to the site's UUID. Configure `JIRA_EMAIL` and `JIRA_API_TOKEN` as Actions
    secrets. Use a short-lived [scoped Jira API token](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)
    with read access to issues (`read:jira-work`) and an account that can browse
@@ -22,9 +45,6 @@ the public run log. The GitHub Issues pipeline remains independent.
 3. For the sample form expect `nau-web` and four criteria lines. A 403 or
    404 warrants checking the site, scopes, issue visibility and key. If a
    field fails validation, verify the form's exact field names and types.
-   Request type and Target repository are single selects. Acceptance criteria
-   is multiline text. Duplicate field names fail closed. An empty target or
-   Not sure leaves the ticket unassigned.
 
 ## Jira Automation
 
@@ -50,12 +70,20 @@ hidden Authorization header. Choose Custom data for the body.
 }
 ```
 
-Check the [dispatch request](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+After the manual check passes, enable the rule and move a sample ticket from
+To Do to Ready for AI. Check the [dispatch request](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
 in the Jira audit log and the resulting run in Actions separately. A successful
 dispatch only means GitHub accepted the request. The workflow rechecks the
 current status and rejects tickets that have left Ready for AI.
 
-## Boundary before execution
+If the audit log reports HTTP 401, check that the hidden Authorization value
+includes the word `Bearer`, a space and the GitHub token. The Jira API token
+belongs in Actions. Keep both values out of screenshots and logs.
+
+## Planned connection to delivery
+
+See the [shared roadmap](proposal.md#implementation-order) for sequencing.
+The following checks are proposed for future agent runs.
 
 Transition mode checks current state only. It does not authenticate the
 transition author or bind approval to a particular revision. Before connecting

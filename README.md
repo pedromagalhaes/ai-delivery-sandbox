@@ -1,22 +1,22 @@
-# ai-delivery-sandbox
+# AI Delivery Sandbox
 
-**Someone writes "the menu stays open on my phone" in a ticket. A few minutes later there is a pull request that fixes it, with a regression test, green checks, a risk level and a plain-language summary. A developer only has to review it.**
+NAU is a software delivery demo. The requests are fictional. The code changes, checks, pull requests and recorded costs are real.
 
-This repository is a working experiment in that idea. The interesting part is not that an AI can write the fix. It is everything around the AI that makes the fix safe to accept: where the agent runs, what it can touch, who checks its work and who has the last word.
+[Explore the project site](https://pedromagalhaes.github.io/nau-web/) · [Open the festival demo](https://pedromagalhaes.github.io/ai-delivery-sandbox/) · [Architecture and roadmap](docs/proposal.md)
 
-- **Live site:** https://pedromagalhaes.github.io/ai-delivery-sandbox/ - a landing page for a fictional event, Northlight Festival. Every name and fact on it is made up.
-- **The full plan:** [docs/proposal.md](docs/proposal.md).
+## Two ways to try the demo
 
-## Why it matters
+| Entry point | What happens today | Where it stops |
+|---|---|---|
+| [Jira Cloud](docs/jira-intake.md) | Moving a request from **To Do** to **Ready for AI** starts a [read-only workflow](.github/workflows/jira-intake.yml). It checks the current status and reads the form fields. | The Actions log reports the selected repository and criteria line count. No agent runs and no PR opens. |
+| [GitHub Issues](.github/ISSUE_TEMPLATE/change-request.yml) | Adding `ai-pilot` to an open issue starts the [delivery workflow](.github/workflows/agent.yml). | The agent can propose a change to Northlight Festival in this repository. A developer reviews the result. |
 
-Small requests (change this text, fix that button, this link does nothing) are cheap to do and expensive to schedule. They wait behind bigger work, and each one still costs a developer a context switch.
+Jira is the main entry point for the planned multi-repository demo. The next step is to connect its validated tickets to delivery. Explicit target selection will come first, followed by automatic discovery for **Not sure**. Today the festival is the only application the agent can change.
 
-Coding agents can already make these changes. What stops teams from letting them is trust: an agent that reads tickets written by anyone, runs code and pushes branches is an attractive target, and a confident wrong answer looks just like a right one. This sandbox treats the agent as **untrusted** and puts the safety outside it.
+## How a GitHub issue becomes a pull request
 
-## What happens to a ticket
-
-1. **A requester opens an issue** with the *Change request* form, in plain language. GitHub Issues stand in for a ticketing system such as Jira.
-2. **A maintainer adds the `ai-pilot` label.** Nothing runs without it, and only people with triage access can add labels. Editing the issue afterwards removes the label.
+1. A requester describes a fictional change using the *Change request* form.
+2. A maintainer adds `ai-pilot`. Editing the issue removes the label.
 3. **The agent works in a sealed container**: no credentials, no internet, only a proxy to the model that holds the API key and caps spending.
 4. **A deterministic gate** (plain code, no AI) reads the change and assigns a risk level from R0 (copy or design tokens only) to R3 (forbidden: workflows, config, dependencies, new external scripts, symlinks). R3 is blocked outright.
 5. **The full test suite runs** on the change: lint, type-check, unit tests, build and end-to-end tests.
@@ -25,9 +25,9 @@ Coding agents can already make these changes. What stops teams from letting them
 
 A typical run takes 2 to 5 minutes from label to pull request.
 
-## Results so far
+## Festival examples
 
-Real tickets from the [catalogue](docs/proposal.md#4-ticket-catalogue), run end to end on this repository:
+These historical runs illustrate the GitHub Issues path. Costs vary by request and model.
 
 | Ticket | Outcome | Risk | Model cost |
 |---|---|---|---|
@@ -42,14 +42,14 @@ The first runs also exposed problems in the pipeline. Each time it **failed clos
 - The agent's chained shell commands were refused. It now runs each check on its own, with no wider permissions.
 - A model name pasted with a trailing newline was refused by the proxy - correctly, since unknown models are never allowed.
 
-## Why you can trust it, and how far
+## How the delivery jobs are separated
 
-The pipeline is split into five jobs so that **code written by the agent never runs where a credential exists, and every decision is made where no agent code ran**:
+The sandbox treats generated code as untrusted. The agent container and checks run separately from the gate and publisher.
 
 | Job | Runs agent code | Credentials | What it does |
 |---|---|---|---|
 | Intake | No | Read the repo, write to the issue | Freezes the ticket as it was when labelled, with comments from the requester, maintainers and the bot, and screenshots |
-| Agent | Yes | None | Runs Claude Code (`claude-sonnet-5-5`) in a container on an internal network. Output: a patch and a result file |
+| Agent | Yes | None | Runs Claude Code in a container on an internal network. Output: a patch and a result file |
 | Gate | No | Read only | Applies the patch to a clean checkout and runs [scripts/gate.ts](scripts/gate.ts) with [policy/policy.json](policy/policy.json) |
 | Checks | Yes | None | Lint, format, type-check, unit tests, build, and the end-to-end tests from `main` |
 | Publish | No | GitHub App | Commits, opens or updates the PR, comments and labels the issue, records the run |
@@ -58,10 +58,10 @@ Spending has three independent limits: USD 3 per run in the agent, USD 4.50 per 
 
 ### Known limits
 
-- **Four real tickets is not a success rate.** The 40-ticket catalogue, including vague, forbidden and malicious tickets, has not been run as a whole yet. Until it is, read the results above as a demonstration, not a measurement.
+- Four examples are too few to estimate a success rate.
 - **The target is a small static site.** Real codebases have more context, slower tests and less forgiving changes.
 - **The checks job runs agent code**, which could tamper with later steps of that job. The gate and the separate required PR checks limit the damage, but those green ticks are not proof on their own.
-- **Prompt injection is contained, not solved.** Ticket text is untrusted. The container, the gate and human review stop a malicious ticket, not the agent's judgement.
+- Ticket text can contain malicious instructions. Isolation, policy checks and human review reduce this risk.
 - **A ticket is frozen when it is labelled**, but an edit made just before the label goes on is not caught.
 - **Not built yet:** a preview link for each PR, the requester accepting the change before review, and before/after screenshots.
 - **One agent, one model.** There is no comparison with other agents or models yet.
@@ -69,10 +69,10 @@ Spending has three independent limits: USD 3 per run in the agent, USD 4.50 per 
 ## Run it locally
 
 ```sh
-nvm use                         # Node from .nvmrc
-corepack enable                 # pnpm version from package.json
+nvm use
+corepack enable
 pnpm install --frozen-lockfile
-pnpm dev                        # http://localhost:5173
+pnpm dev
 ```
 
 Checks:
@@ -83,13 +83,13 @@ pnpm format:check
 pnpm type-check
 pnpm test
 pnpm build
-pnpm exec playwright install chromium   # once
+pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
 `pnpm test:e2e` builds and serves the app itself. Set `BASE_URL` to run the same smoke tests against a deployed URL.
 
-## Set up the pipeline on a copy
+## Set up GitHub Issues delivery on a copy
 
 | What | Where |
 |---|---|
@@ -101,4 +101,4 @@ pnpm test:e2e
 | Labels | `scripts/setup-labels.sh` (once) |
 | Branch protection on `main`: PR checks and one review required, and the GitHub App never on the bypass list | Repository rules |
 
-The default model is `claude-sonnet-5-5`. For dry runs of the pipeline itself, set `AGENT_MODEL` to `claude-haiku-5-5` (about 20 times cheaper) and delete the variable again before testing real tickets: dry runs say nothing about the agent's quality.
+The default model is `claude-sonnet-5-5`. Set `AGENT_MODEL` to `claude-haiku-5-5` for dry runs. The [Jira setup](docs/jira-intake.md) is independent of these settings.
