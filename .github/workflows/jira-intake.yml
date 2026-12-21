@@ -1,0 +1,40 @@
+name: Jira intake (read only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue_key:
+        description: NAU ticket key
+        required: true
+        type: string
+      mode:
+        description: Preview any status or check a Ready for AI transition
+        required: true
+        type: choice
+        options:
+          - preview
+          - transition
+
+permissions:
+  contents: read
+
+jobs:
+  intake:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Read and validate Jira ticket
+        run: node scripts/jira-cli.ts
+        env:
+          JIRA_KEY: ${{ inputs.issue_key }}
+          JIRA_MODE: ${{ inputs.mode }}
+          JIRA_CLOUD_ID: ${{ vars.JIRA_CLOUD_ID }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
