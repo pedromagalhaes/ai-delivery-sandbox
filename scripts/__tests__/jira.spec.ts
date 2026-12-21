@@ -111,6 +111,9 @@ const unseen = async () => false
 it('prepares the Jira request through the delivery prompt without inventing an issue number', async () => {
   const result = await prepareTransition(ticket, change, 'reviewer', unseen, now)
   if (result.outcome !== 'prepared') throw new Error('Expected prepared request')
+  expect(result.prompt).toContain('Work only in pedromagalhaes/nau-web')
+  expect(result.prompt).toContain('pnpm build-only')
+  expect(result.prompt).not.toContain('pnpm verify:dist')
   expect(result.marker).toBe('jira-dry-run-NAU-4-123')
   const payload = JSON.parse(result.prompt.split('<ticket>')[1]!.split('</ticket>')[0]!)
   expect(payload).toEqual({
@@ -254,14 +257,31 @@ it.each([
   expect(write).not.toHaveBeenCalled()
 })
 
-it('only outputs the receipt name for a verified transition', async () => {
+it('only outputs trusted target metadata and the receipt for a verified transition', async () => {
   const { request, log } = mockWorkflow('transition', 'reviewer')
-  request.mockResolvedValueOnce(Response.json({ total_count: 0 }))
+  const sha = 'a'.repeat(40)
+  request
+    .mockResolvedValueOnce(Response.json({ total_count: 0 }))
+    .mockResolvedValueOnce(
+      Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha } }),
+    )
   await import('../jira-cli.ts')
   expect(String(request.mock.calls[2]![0])).toBe(
     'https://api.github.com/repos/owner/demo/actions/artifacts?name=jira-dry-run-NAU-4-123',
   )
-  expect(write.mock.calls).toEqual([['mock-output', 'marker=jira-dry-run-NAU-4-123\n']])
+  expect(write.mock.calls).toEqual([
+    [
+      'mock-output',
+      [
+        'marker=jira-dry-run-NAU-4-123',
+        'target=nau-web',
+        'repository=pedromagalhaes/nau-web',
+        'sha=' + sha,
+        'checks=["lint","format:check","type-check","test","build-only","test:e2e"]',
+        '',
+      ].join('\n'),
+    ],
+  ])
   expect(JSON.stringify(log.mock.calls)).not.toContain(ticket.title)
 })
 
@@ -269,5 +289,22 @@ it('stops without a receipt when Actions returns a malformed lookup', async () =
   const { request } = mockWorkflow('transition', 'reviewer')
   request.mockResolvedValueOnce(Response.json({}))
   await expect(import('../jira-cli.ts')).rejects.toThrow('artifact count')
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('never selects a target or writes a receipt for a duplicate', async () => {
+  const { request } = mockWorkflow('transition', 'reviewer')
+  request.mockResolvedValueOnce(Response.json({ total_count: 1 }))
+  await import('../jira-cli.ts')
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('does not consume an approval if the target revision cannot be pinned', async () => {
+  const { request } = mockWorkflow('transition', 'reviewer')
+  request
+    .mockResolvedValueOnce(Response.json({ total_count: 0 }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+  await expect(import('../jira-cli.ts')).rejects.toThrow('Target revision HTTP 403')
   expect(write).not.toHaveBeenCalled()
 })

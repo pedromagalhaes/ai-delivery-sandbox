@@ -28,6 +28,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      repository: ${{ steps.intake.outputs.repository }}
+      target: ${{ steps.intake.outputs.target }}
+      sha: ${{ steps.intake.outputs.sha }}
+      checks: ${{ steps.intake.outputs.checks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,3 +62,62 @@ jobs:
           path: ${{ runner.temp }}/jira-receipt.txt
           if-no-files-found: error
           retention-days: 1
+
+  checks:
+    name: Check target baseline
+    needs: intake
+    if: inputs.mode == 'transition' && needs.intake.outputs.sha != ''
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: work
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.intake.outputs.repository }}
+          ref: ${{ needs.intake.outputs.sha }}
+          path: work
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: pipeline/.nvmrc
+          package-manager-cache: false
+
+      - name: Verify the pinned checkout and load the sandbox policy
+        env:
+          BASE_SHA: ${{ needs.intake.outputs.sha }}
+          TARGET: ${{ needs.intake.outputs.target }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          node ../pipeline/scripts/gate-cli.ts ../pipeline/policy/policy.json "$RUNNER_TEMP/gate.json" "$TARGET"
+          jq -e '.level == null and .files == []' "$RUNNER_TEMP/gate.json"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: pipeline/package.json
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm type-check
+      - run: pnpm test
+      - if: contains(fromJSON(needs.intake.outputs.checks), 'build')
+        run: pnpm build
+      - if: contains(fromJSON(needs.intake.outputs.checks), 'verify:dist')
+        run: pnpm verify:dist
+      - if: contains(fromJSON(needs.intake.outputs.checks), 'build-only')
+        run: pnpm build-only
+      - if: contains(fromJSON(needs.intake.outputs.checks), 'test:e2e')
+        run: pnpm exec playwright install --with-deps chromium
+      - if: contains(fromJSON(needs.intake.outputs.checks), 'test:e2e')
+        run: pnpm test:e2e

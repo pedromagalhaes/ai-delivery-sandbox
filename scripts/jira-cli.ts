@@ -1,3 +1,4 @@
+import { resolveTarget } from './targets.ts'
 import { appendFileSync } from 'node:fs'
 import { latestJiraChange, readJiraIssue } from './jira.ts'
 import { prepareTransition } from './jira-dry-run.ts'
@@ -39,7 +40,19 @@ if (JIRA_MODE === 'transition') {
     console.log('Delivery dry run:', result.outcome)
     if (result.outcome === 'prepared') {
       if (!process.env.GITHUB_OUTPUT) throw new Error('Missing Actions output')
-      appendFileSync(process.env.GITHUB_OUTPUT, 'marker=' + result.marker + '\n')
+      const target = await resolveTarget(result.target)
+      console.log('Pinned target:', target.repository, target.sha)
+      appendFileSync(
+        process.env.GITHUB_OUTPUT,
+        [
+          'marker=' + result.marker,
+          'target=' + target.name,
+          'repository=' + target.repository,
+          'sha=' + target.sha,
+          'checks=' + JSON.stringify(target.checks),
+          '',
+        ].join('\n'),
+      )
     }
   }
 }

@@ -1,0 +1,20 @@
+{
+  "nau-web": {
+    "checks": ["lint", "format:check", "type-check", "test", "build-only", "test:e2e"],
+    "baseOnlyPaths": ["e2e", "playwright.config.ts"],
+    "R0": ["src/i18n/en.json", "src/i18n/pt.json"],
+    "R1": ["src/components/**", "src/pages/**", "src/composables/**", "src/App.vue", "e2e/**"]
+  },
+  "nau-lib-ui": {
+    "checks": ["lint", "format:check", "type-check", "test", "build", "verify:dist"],
+    "baseOnlyPaths": [],
+    "R0": ["src/theme/tokens.css"],
+    "R1": ["src/components/**", "src/theme/**", "src/__tests__/**"]
+  },
+  "nau-lib-core": {
+    "checks": ["lint", "format:check", "type-check", "test", "build", "verify:dist"],
+    "baseOnlyPaths": [],
+    "R0": [],
+    "R1": ["src/composables/**", "src/utils/**", "src/models/**", "src/fixtures/**", "src/__tests__/**"]
+  }
+}

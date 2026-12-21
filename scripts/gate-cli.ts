@@ -1,3 +1,4 @@
+import { targetPlan, targetPolicy } from './targets.ts'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import {
@@ -10,15 +11,24 @@ import {
   type Policy,
 } from './gate.ts'
 
-const [policyPath, outPath] = process.argv.slice(2)
+const [policyPath, outPath, target] = process.argv.slice(2)
 if (!policyPath || !outPath) {
-  console.error('usage: node scripts/gate-cli.ts <policy.json> <out.json>')
+  console.error('usage: node scripts/gate-cli.ts <policy.json> <out.json> [target]')
   process.exit(2)
 }
 
 const git = (...args: string[]) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 26 })
 
+const shared = JSON.parse(readFileSync(policyPath, 'utf8')) as Policy
+const policy = target === undefined ? shared : targetPolicy(target, shared)
+if (target !== undefined) {
+  for (const path of targetPlan(target).baseOnlyPaths) {
+    if (!git('ls-tree', '-r', '--name-only', 'HEAD', '--', path)) {
+      throw new Error('Missing baseline files for ' + path)
+    }
+  }
+}
 git('add', '-A')
 const nameStatus = parseNameStatus(git('diff', '--cached', '--name-status', '--no-renames'))
 const numstat = parseNumstat(git('diff', '--cached', '--numstat', '--no-renames'))
@@ -34,7 +44,6 @@ const changes: FileChange[] = nameStatus.map((entry) => ({
   mode: modes.get(entry.path),
 }))
 
-const policy = JSON.parse(readFileSync(policyPath, 'utf8')) as Policy
 const result = evaluate(policy, changes)
 
 writeFileSync(outPath, JSON.stringify(result, null, 2))

@@ -16,7 +16,9 @@ On 21 December 2026, both checks for the fictional NAU-4 homepage request passed
 The [manual preview](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50812865059)
 read it in To Do. The [automatic run](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50815758694)
 followed the transition to Ready for AI. Both reported `nau-web` and four criteria lines.
-The ticket remains in Jira. The site only displays delivery records.
+A later [approved rehearsal](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50822661475)
+prepared the prompt. A [repeat dispatch](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50822961391)
+detected the duplicate. These runs predate the target checks below.
 
 ## Form fields
 
@@ -110,3 +112,28 @@ This rehearsal checks the latest Jira state at read time. A dispatch contains
 only a key and mode, so it cannot identify the original transition on its own.
 Before starting a paid run, bind the dispatch to the approved revision,
 recheck it and claim the approval atomically. See the [roadmap](proposal.md#implementation-order).
+
+## Check the selected repository
+
+For a prepared transition, intake resolves the public GitHub `main` ref under
+`pedromagalhaes` and reports the repository and commit SHA. A failed lookup
+stops the run. Preview, duplicate and unassigned requests skip target checks.
+
+The **Check target baseline** job checks out the pipeline and the pinned
+target separately, without persisted credentials or Jira secrets. It loads
+the [target policy](../policy/targets.json), verifies a clean checkout and
+runs lint, formatting, type checks and unit tests with the frozen lockfile.
+
+| Target | Additional pnpm checks |
+|---|---|
+| `nau-web` | `build-only` and `test:e2e` with Chromium |
+| `nau-lib-ui`, `nau-lib-core` | `build` and `verify:dist` |
+
+The site must include its Playwright configuration and tests at the pinned
+commit. Target profiles inherit the shared safeguards and classify unlisted
+paths as R3 (blocked). The job tests the original code only. It does not
+generate a patch or validate agent permissions.
+
+The receipt records preparation before these checks start. Confirm the
+job outcome separately. If checks fail, retry the failed job or make a fresh
+transition to repeat intake and resolve the latest commit.

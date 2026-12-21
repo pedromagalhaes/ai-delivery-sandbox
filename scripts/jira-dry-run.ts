@@ -28,5 +28,10 @@ export async function prepareTransition(
   if (await seen(marker)) return { outcome: 'duplicate' } as const
   if (ticket.requestedTarget === null) return { outcome: 'missing target' } as const
   if (ticket.requestedTarget === 'Not sure') return { outcome: 'discovery pending' } as const
-  return { outcome: 'prepared', marker, prompt: buildPrompt(deliveryTicket(ticket)) } as const
+  return {
+    outcome: 'prepared',
+    marker,
+    target: ticket.requestedTarget,
+    prompt: buildPrompt(deliveryTicket(ticket)),
+  } as const
 }
