@@ -4,14 +4,15 @@ NAU is a software delivery demo. The requests are fictional. The code changes, c
 
 [Explore the project site](https://pedromagalhaes.github.io/nau-web/) · [Open the festival demo](https://pedromagalhaes.github.io/ai-delivery-sandbox/) · [Architecture and roadmap](docs/proposal.md)
 
-## Two ways to try the demo
+## Demo entry points
 
 | Entry point | What happens today | Where it stops |
 |---|---|---|
 | [Jira Cloud](docs/jira-intake.md) | Moving a request from **To Do** to **Ready for AI** starts a [read-only workflow](.github/workflows/jira-intake.yml). | For a fresh, approved transition with an explicit target, Actions prepares a prompt and checks the selected repository at a pinned commit. No agent runs and no PR opens. |
+| [Jira target delivery](docs/jira-delivery.md) | The owner manually checks App access or selects a freshly approved transition for delivery. | Access is the default. Delivery requires a separate approval variable. It can open a PR in one selected NAU repository. |
 | [GitHub Issues](.github/ISSUE_TEMPLATE/change-request.yml) | Adding `ai-pilot` to an open issue starts the [delivery workflow](.github/workflows/agent.yml). | The agent can propose a change to Northlight Festival in this repository. A developer reviews the result. |
 
-Jira is the main entry point for the multi-repository demo. Both paths share a ticket adapter and prompt builder. The [target profiles](policy/targets.json) cover `nau-web`, `nau-lib-ui` and `nau-lib-core`. Automatic discovery for **Not sure** is planned. Today the festival is the only application the agent can change.
+Jira is the main entry point for the multi-repository demo. Both ticket sources share a ticket adapter and prompt builder. The [target profiles](policy/targets.json) cover `nau-web`, `nau-lib-ui` and `nau-lib-core`. Automatic discovery for **Not sure** is planned. The festival workflow remains independent. The [manual delivery workflow](.github/workflows/jira-delivery.yml) is disabled for paid work unless the owner authorizes a specific transition.
 
 ## How a GitHub issue becomes a pull request
 
@@ -98,7 +99,7 @@ pnpm test:e2e
 | `AI_AGENT_APP_PRIVATE_KEY` | Repository secret |
 | `ANTHROPIC_API_KEY` | Repository secret |
 | `AGENT_MODEL`, `AGENT_MAX_BUDGET_USD`, `AGENT_TIMEOUT`, `AI_AGENT_APP_SLUG` (optional) | Repository variables |
-| Labels | `scripts/setup-labels.sh` (once) |
+| Labels | See `scripts/setup-labels.sh` for the label definitions. The helper is restricted to the owner’s NAU repositories. |
 | Branch protection on `main`: PR checks and one review required, and the GitHub App never on the bypass list | Repository rules |
 
-The default model is `claude-sonnet-5-5`. Set `AGENT_MODEL` to `claude-haiku-5-5` for dry runs. The [Jira setup](docs/jira-intake.md) is independent of these settings.
+The festival defaults to `claude-sonnet-5-5`. Both Sonnet and Haiku calls incur costs. [Jira intake](docs/jira-intake.md) runs without a model. [Manual Jira delivery](docs/jira-delivery.md) uses the same App and model credentials with a separate approval.

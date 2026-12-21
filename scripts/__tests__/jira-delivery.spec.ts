@@ -1,0 +1,134 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { authorize, claimOnce, publicResult, deliveryReport } from '../jira-delivery.ts'
+import { targetPlan } from '../targets.ts'
+
+const ticket = {
+  source: 'jira' as const,
+  key: 'NAU-4',
+  status: 'Ready for AI',
+  updated: '2026-12-21T11:00:00Z',
+  requestedTarget: 'nau-web',
+  targetRepository: 'nau-web',
+  title: 'Private title',
+  description: 'Private description',
+  requestType: 'Content',
+  acceptanceCriteria: ['One'],
+}
+const change = { actor: 'reviewer', id: '123', created: ticket.updated }
+const now = Date.parse(ticket.updated) + 500
+const enabled = 'NAU-4:123:nau-web'
+const sha = 'a'.repeat(40)
+const claim = 'approvals/NAU-4-123.json'
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+it('binds a private prompt to the exact Jira transition and target', () => {
+  const plan = authorize(ticket, change, 'reviewer', 'nau-web', '123', enabled, now)
+  expect(plan.claim).toBe(claim)
+  expect(plan.prompt).toContain(ticket.description)
+  expect(plan.plan.repository).toBe('pedromagalhaes/nau-web')
+})
+
+it.each([
+  ['reviewer', 'nau-web', '123', '', now],
+  ['reviewer', 'nau-web', '122', 'NAU-4:122:nau-web', now],
+  ['reviewer', 'nau-lib-ui', '123', 'NAU-4:123:nau-lib-ui', now],
+  ['reviewer', 'nau-web', '123', 'NAU-5:123:nau-web', now],
+  ['someone', 'nau-web', '123', enabled, now],
+  ['reviewer', 'nau-web', '123', enabled, now + 900000],
+] as const)(
+  'rejects unauthorized delivery %s %s %s %s %s',
+  (actor, target, id, permission, time) => {
+    expect(() => authorize(ticket, change, actor, target, id, permission, time)).toThrow(
+      /approval mismatch|Unapproved Jira actor|Stale Jira transition/,
+    )
+  },
+)
+
+it('creates the claim once without an update SHA or ticket text', async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 201 }))
+    .mockResolvedValueOnce(new Response(null, { status: 422 }))
+  vi.stubGlobal('fetch', request)
+  await claimOnce(claim, 'mock', sha)
+  const [url, options] = request.mock.calls[0]!
+  expect(url).toBe(
+    'https://api.github.com/repos/pedromagalhaes/ai-delivery-sandbox/contents/' + claim,
+  )
+  expect(options).toMatchObject({ method: 'PUT', redirect: 'error' })
+  const body = JSON.parse(String(options?.body))
+  expect(body.branch).toBe('run-log')
+  expect(body.sha).toBeUndefined()
+  expect(JSON.parse(Buffer.from(body.content, 'base64').toString())).toEqual({ baseSha: sha })
+  await expect(claimOnce(claim, 'mock', sha)).rejects.toThrow('422')
+  await expect(claimOnce('../other', 'mock', sha)).rejects.toThrow('Invalid claim')
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('discards model text and rejects invalid or incomplete results', () => {
+  const cli = JSON.stringify({
+    subtype: 'success',
+    is_error: false,
+    result: 'private',
+    total_cost_usd: 0.03,
+  })
+  const result = JSON.stringify({ decision: 'implement', summary: 'private' })
+  expect(publicResult(result, cli)).toEqual({
+    decision: 'implement',
+    costUsd: 0.03,
+    turns: null,
+    durationMs: null,
+  })
+  expect(() => publicResult('{}', cli)).toThrow('No successful agent result')
+  expect(() => publicResult(result, '{"is_error":true}')).toThrow('No successful agent result')
+  expect(() => publicResult('{"decision":["implement"]}', cli)).toThrow(
+    'No successful agent result',
+  )
+})
+
+it.each(['nau-web', 'nau-lib-core', 'nau-lib-ui'])(
+  'publishes only with all required checks for %s',
+  (target) => {
+    const plan = targetPlan(target)
+    const steps = Object.fromEntries(plan.checks.map((name) => [name, 'success']))
+    const report = (level: string, decision = 'implement', job = 'success') =>
+      deliveryReport(target, decision, level, steps, job)
+    expect(report('R0').outcome).toBe('pr')
+    expect(report('R1').checks.map((c) => c.name)).toEqual(plan.checks)
+    expect(report('R2').outcome).toBe('pr_draft')
+    expect(report('R3').outcome).toBe('blocked')
+    expect(report('').outcome).toBe('failed')
+    expect(report('R1', 'implement', 'cancelled').outcome).toBe('failed')
+    expect(report('', 'out_of_scope').outcome).toBe('out_of_scope')
+    expect(report('', 'needs_info').outcome).toBe('needs_info')
+    expect(() => report('R4')).toThrow('Invalid gate verdict')
+    delete steps[plan.checks.at(-1)!]
+    expect(report('R1').outcome).toBe('failed')
+  },
+)
+
+it('keeps App access separate from model execution and patch checks', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/jira-delivery.yml', import.meta.url),
+    'utf8',
+  )
+  const agent = workflow.slice(workflow.indexOf('\n  agent:'), workflow.indexOf('\n  gate:'))
+  const checks = workflow.slice(workflow.indexOf('\n  gate:'), workflow.indexOf('\n  publish:'))
+  expect(workflow).toContain('default: access')
+  expect(workflow).not.toContain('permission-issues:')
+  expect(agent).toContain("inputs.mode == 'deliver' && github.run_attempt == 1")
+  expect(agent).not.toContain('AI_AGENT_APP_PRIVATE_KEY')
+  expect(agent).toContain('agent-output/changes.patch')
+  expect(checks).not.toContain('secrets.')
+  expect(checks).toContain('git write-tree')
+  expect(checks).toContain('git restore --source=')
+  expect(workflow.match(/artifact-ids:/g)).toHaveLength(3)
+  expect(workflow.match(/persist-credentials: false/g)).toHaveLength(9)
+  const publisher = readFileSync(new URL('../publish-jira.sh', import.meta.url), 'utf8')
+  expect(publisher).not.toMatch(/--force|gh issue|gh pr merge/)
+  expect(publisher).toContain('CHECKED_TREE')
+})

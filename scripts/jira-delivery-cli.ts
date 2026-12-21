@@ -1,0 +1,86 @@
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { authorize, claimOnce, deliveryReport, publicResult, sandbox } from './jira-delivery.ts'
+import { readJiraIssue, latestJiraChange } from './jira.ts'
+import { resolveTarget, targetPlan } from './targets.ts'
+
+function required(name: string) {
+  const value = process.env[name]
+  if (!value) throw new Error('Missing ' + name)
+  return value
+}
+function output(key: string, value: string) {
+  if (/[\r\n]/.test(value)) throw new Error('Invalid job output')
+  appendFileSync(required('GITHUB_OUTPUT'), key + '=' + value + '\n')
+}
+const mode = process.argv[2]
+const target = required('AGENT_TARGET')
+const plan = targetPlan(target)
+const temp = required('RUNNER_TEMP')
+if (
+  required('GITHUB_REPOSITORY') !== sandbox ||
+  required('GITHUB_REF') !== 'refs/heads/main' ||
+  required('GITHUB_RUN_ATTEMPT') !== '1' ||
+  required('GITHUB_ACTOR') !== 'pedromagalhaes'
+)
+  throw new Error('Expected an owner dispatch on main')
+if (mode === 'pin') {
+  const pinned = await resolveTarget(target)
+  output('sha', pinned.sha)
+  output('repository', plan.repository)
+  output('checks', JSON.stringify(plan.checks))
+  console.log('Pinned target:', plan.repository, pinned.sha)
+} else if (mode === 'claim' || mode === 'prepare' || mode === 'recheck') {
+  const key = required('JIRA_KEY')
+  const cloud = required('JIRA_CLOUD_ID')
+  const auth =
+    'Basic ' +
+    Buffer.from(required('JIRA_EMAIL') + ':' + required('JIRA_API_TOKEN')).toString('base64')
+  const ticket = await readJiraIssue(key, true, cloud, auth)
+  const change = await latestJiraChange(key, cloud, auth)
+  const approval = authorize(
+    ticket,
+    change,
+    required('JIRA_APPROVER_ID'),
+    target,
+    required('CHANGE_ID'),
+    required('DELIVERY_APPROVAL'),
+  )
+  const sha = required('BASE_SHA')
+  if ((await resolveTarget(target)).sha !== sha) throw new Error('Target main moved')
+  if (mode === 'claim') await claimOnce(approval.claim, required('GH_TOKEN'), sha)
+  if (mode === 'prepare') {
+    writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })
+    writeFileSync(temp + '/agent-commands', plan.agentCommands.join('\n') + '\n', { flag: 'wx' })
+  }
+} else if (mode === 'result') {
+  const read = (name: string) => readFileSync(temp + '/agent-output/' + name, 'utf8')
+  const metadata = publicResult(read('result.json'), read('agent-run.json'))
+  output('decision', metadata.decision)
+  output('metrics', JSON.stringify(metadata))
+} else if (mode === 'report') {
+  const metadata = JSON.parse(required('METRICS'))
+  const report = deliveryReport(
+    target,
+    metadata.decision,
+    process.env.LEVEL ?? '',
+    JSON.parse(required('CHECKS')),
+    required('CHECKS_JOB'),
+  )
+  const ticket = required('JIRA_KEY')
+  const runUrl = 'https://github.com/' + sandbox + '/actions/runs/' + required('GITHUB_RUN_ID')
+  const record = {
+    source: 'jira',
+    ticket,
+    targetRepo: target,
+    baseSha: required('BASE_SHA'),
+    model: required('AGENT_MODEL'),
+    createdAt: new Date().toISOString(),
+    runUrl,
+    ...metadata,
+    ...report,
+    prNumber: null,
+    prUrl: null,
+  }
+  writeFileSync(temp + '/run.json', JSON.stringify(record))
+  output('outcome', report.outcome)
+} else throw new Error('Unknown operation')

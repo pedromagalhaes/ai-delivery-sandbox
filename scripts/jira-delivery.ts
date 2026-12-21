@@ -1,0 +1,84 @@
+import { approvalMarker } from './jira-dry-run.ts'
+import { deliveryTicket, type JiraIssue } from './delivery-ticket.ts'
+import type { latestJiraChange } from './jira.ts'
+import { buildPrompt } from './prompt.ts'
+import { targetPlan } from './targets.ts'
+import { parseAgentResult, parseCliOutput } from './report.ts'
+
+export const sandbox = 'pedromagalhaes/ai-delivery-sandbox'
+
+export function authorize(
+  ticket: JiraIssue,
+  change: Awaited<ReturnType<typeof latestJiraChange>>,
+  approver: string,
+  target: string,
+  changeId: string,
+  enabled: string,
+  now = Date.now(),
+) {
+  approvalMarker(ticket, change, approver, now)
+  const plan = targetPlan(target)
+  if (
+    change.id !== changeId ||
+    ticket.requestedTarget !== plan.name ||
+    enabled !== [ticket.key, changeId, target].join(':')
+  )
+    throw new Error('Delivery approval mismatch')
+  return {
+    plan,
+    prompt: buildPrompt(deliveryTicket(ticket)),
+    claim: 'approvals/' + ticket.key + '-' + change.id + '.json',
+  }
+}
+
+export async function claimOnce(path: string, token: string, sha: string) {
+  if (!/^approvals\/NAU-[1-9]\d*-\d+\.json$/.test(path) || !/^[a-f0-9]{40}$/.test(sha) || !token)
+    throw new Error('Invalid claim')
+  const response = await fetch('https://api.github.com/repos/' + sandbox + '/contents/' + path, {
+    method: 'PUT',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      branch: 'run-log',
+      message: 'Reserve Jira delivery ' + path,
+      content: Buffer.from(JSON.stringify({ baseSha: sha })).toString('base64'),
+    }),
+  })
+  if (response.status !== 201)
+    throw new Error('Approval not reserved (HTTP ' + response.status + ')')
+}
+
+export function publicResult(result: string, cli: string) {
+  const parsed = parseAgentResult(result)
+  const decision = parsed?.decision
+  const run = JSON.parse(cli)
+  if (
+    !parsed ||
+    typeof decision !== 'string' ||
+    run.is_error !== false ||
+    run.subtype !== 'success'
+  )
+    throw new Error('No successful agent result')
+  return { decision, ...parseCliOutput(cli) }
+}
+
+export function deliveryReport(
+  target: string,
+  decision: string,
+  level: string,
+  steps: Record<string, string>,
+  checksJob: string,
+) {
+  const plan = targetPlan(target)
+  if (!['', 'R0', 'R1', 'R2', 'R3'].includes(level)) throw new Error('Invalid gate verdict')
+  const checks = plan.checks.map((name) => ({ name, passed: steps[name] === 'success' }))
+  const risk = level || null
+  if (decision === 'needs_info' || decision === 'out_of_scope')
+    return { outcome: decision, risk, checks: [] }
+  if (decision !== 'implement' || !risk) return { outcome: 'failed', risk, checks: [] }
+  if (level === 'R3') return { outcome: 'blocked', risk, checks: [] }
+  if (checksJob !== 'success' || checks.some((c) => !c.passed))
+    return { outcome: 'failed', risk, checks }
+  return { outcome: level === 'R2' ? 'pr_draft' : 'pr', risk, checks }
+}
