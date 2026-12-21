@@ -1,0 +1,84 @@
+type ObjectValue = Record<string, unknown>
+
+function object(value: unknown): ObjectValue {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Unexpected Jira response shape')
+  }
+  return value as ObjectValue
+}
+
+function required(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('Missing Jira field: ' + field)
+  return value.trim()
+}
+
+// Jira v3 uses Atlassian Document Format for multiline fields.
+function plainText(value: unknown): string {
+  if (typeof value === 'string') return value
+  const node = object(value)
+  if (node.type === 'text' && typeof node.text === 'string') return node.text
+  if (node.type === 'hardBreak') return '\n'
+  if (!Array.isArray(node.content)) throw new Error('Unsupported Jira rich text')
+  return node.content.map(plainText).join(node.type === 'paragraph' ? '' : '\n')
+}
+
+export function parseJiraIssue(data: unknown, key: string, fromTransition: boolean) {
+  const issue = object(data)
+  const fields = object(issue.fields)
+  const names = object(issue.names)
+  if (issue.key !== key || object(fields.project).key !== 'NAU') {
+    throw new Error('Jira issue or project mismatch')
+  }
+  const status = required(object(fields.status).name, 'status')
+  if (fromTransition && status !== 'Ready for AI') throw new Error('Unexpected Jira status')
+
+  function custom(name: string) {
+    const ids = Object.keys(fields).filter(
+      (id) => /^customfield_\d+$/.test(id) && names[id] === name,
+    )
+    if (ids.length !== 1) throw new Error('Missing or ambiguous Jira field: ' + name)
+    return fields[ids[0]!]
+  }
+
+  const target = custom('Target repository')
+  const repo = target == null ? null : required(object(target).value, 'Target repository')
+  if (repo && !['nau-web', 'nau-lib-ui', 'nau-lib-core', 'Not sure'].includes(repo)) {
+    throw new Error('Unknown target repository')
+  }
+  const criteria = required(plainText(custom('Acceptance criteria')), 'Acceptance criteria')
+  return {
+    source: 'jira' as const,
+    key,
+    status,
+    title: required(fields.summary, 'summary'),
+    description: required(plainText(fields.description), 'description'),
+    requestType: required(object(custom('Request type')).value, 'Request type'),
+    acceptanceCriteria: criteria
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean),
+    targetRepository: repo === 'Not sure' ? null : repo,
+    updated: required(fields.updated, 'updated'),
+  }
+}
+
+export async function readJiraIssue(
+  key: string,
+  fromTransition: boolean,
+  cloudId: string,
+  authorization: string,
+) {
+  if (!/^NAU-[1-9]\d{0,9}$/.test(key)) throw new Error('Invalid NAU key')
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(cloudId))
+    throw new Error('Invalid Jira cloud ID')
+  const url = new URL(`https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3/issue/${key}`)
+  url.searchParams.set('expand', 'names')
+  url.searchParams.set('fields', '*all,-comment,-attachment,-worklog')
+  const response = await fetch(url, {
+    headers: { Authorization: authorization, Accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!response.ok) throw new Error('Jira HTTP ' + response.status)
+  return parseJiraIssue(await response.json(), key, fromTransition)
+}
