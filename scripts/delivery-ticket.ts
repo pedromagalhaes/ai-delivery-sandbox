@@ -1,38 +1,21 @@
-import type { TicketV2 } from './intake.ts'
 import type { parseJiraIssue } from './jira.ts'
 
 export type JiraIssue = ReturnType<typeof parseJiraIssue>
 
-interface Request {
+export interface DeliveryTicket {
+  source: 'jira'
+  id: string
   title: string
   description: string
   type: string
   acceptanceCriteria: string[]
   revision: string
+  requestedTarget: string | null
+  comments: []
+  images: []
 }
 
-export type DeliveryTicket = Request &
-  (
-    | (TicketV2 & { requestedTarget: 'ai-delivery-sandbox' })
-    | {
-        source: 'jira'
-        id: string
-        requestedTarget: string | null
-        comments: []
-        images: []
-      }
-  )
-
-export function deliveryTicket(ticket: TicketV2 | JiraIssue): DeliveryTicket {
-  if (ticket.source === 'github-issue') {
-    return {
-      ...ticket,
-      revision: ticket.provenance.approvedAt,
-      acceptanceCriteria: ticket.expectedResult ? [ticket.expectedResult] : [],
-      requestedTarget: 'ai-delivery-sandbox',
-    }
-  }
-
+export function deliveryTicket(ticket: JiraIssue): DeliveryTicket {
   return {
     source: 'jira',
     id: ticket.key,

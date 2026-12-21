@@ -4,10 +4,8 @@ import type { DeliveryTicket } from './delivery-ticket.ts'
 export const RESULT_PATH = '.agent/result.json'
 
 export function buildPrompt(ticket: DeliveryTicket): string {
-  const target = ticket.source === 'jira' ? targetPlan(ticket.requestedTarget ?? '') : null
-  const scope = target
-    ? `Work only in ${target.repository}. If another repository owns the fix, return out_of_scope and explain where it belongs. Run each of these checks separately: ${target.agentCommands.join(', ')}.`
-    : 'Run pnpm lint, pnpm type-check and pnpm test separately.'
+  const target = targetPlan(ticket.requestedTarget ?? '')
+  const scope = `Work only in ${target.repository}. If another repository owns the fix, return out_of_scope and explain where it belongs. Run each of these checks separately: ${target.agentCommands.join(', ')}.`
   return `You are the coding agent of an automated delivery pipeline for this repository.
 
 Read AGENTS.md first and follow it. It lists commands, conventions, forbidden paths and the definition of done.

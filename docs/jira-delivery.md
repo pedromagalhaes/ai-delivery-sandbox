@@ -10,8 +10,8 @@ is a separate owner dispatch on the sandbox main branch. Use fictional data only
    configure `nau-delivery-agent`. Select only the sandbox and the approved
    target, initially `nau-web`. Keep the sandbox selected for the run log.
 2. The delivery token requests Contents and Pull requests with write access
-   for those two repositories. Metadata is read-only. The older festival
-   workflow still needs Issues write on the App. Do not grant administration,
+   for those two repositories. Metadata is read-only. The App no longer needs
+   Issues access. Do not grant administration,
    workflows or bypass access. Keep the existing App and model secrets in the
    sandbox only. Keep main protected with required checks and a human review.
 3. Ensure the target has `risk:R0` through `risk:R3`. The owner can use

@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "application": "ai-delivery-sandbox",
   "forbidden": {
     "paths": [
       "src/services/**",
@@ -45,14 +44,6 @@
     "allowedOrigins": [],
     "result": "R3"
   },
-  "contentLinks": {
-    "description": "A content link that is not an in-page anchor needs a developer review",
-    "paths": [
-      "src/content/*.json"
-    ],
-    "addedLinePattern": "\"href\"\\s*:\\s*\"(?!#)",
-    "result": "R1"
-  },
   "protectedLines": {
     "description": "Added or removed lines that change a security control",
     "patterns": [
@@ -94,23 +85,11 @@
   },
   "levels": {
     "R0": {
-      "paths": [
-        "src/content/*.json",
-        "src/theme/tokens.css"
-      ],
+      "paths": [],
       "approval": "requester"
     },
     "R1": {
-      "paths": [
-        "src/components/**",
-        "src/composables/**",
-        "src/sections/**",
-        "src/theme/**",
-        "src/content/**",
-        "src/App.vue",
-        "e2e/**",
-        "index.html"
-      ],
+      "paths": [],
       "approval": "requester+developer"
     },
     "R2": {

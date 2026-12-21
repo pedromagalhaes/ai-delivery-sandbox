@@ -13,9 +13,34 @@ import {
   type Policy,
 } from '../gate.ts'
 
-const policy = JSON.parse(
+const shared = JSON.parse(
   readFileSync(new URL('../../policy/policy.json', import.meta.url), 'utf8'),
 ) as Policy
+
+// A sample application layout, so the engine is tested independently of real targets.
+const policy: Policy = {
+  ...shared,
+  contentLinks: {
+    paths: ['src/content/*.json'],
+    addedLinePattern: '"href"\\s*:\\s*"(?!#)',
+    result: 'R1',
+  },
+  levels: {
+    R0: { paths: ['src/content/*.json', 'src/theme/tokens.css'] },
+    R1: {
+      paths: [
+        'src/components/**',
+        'src/composables/**',
+        'src/sections/**',
+        'src/theme/**',
+        'src/content/**',
+        'src/App.vue',
+        'e2e/**',
+        'index.html',
+      ],
+    },
+  },
+}
 
 const change = (path: string, overrides: Partial<FileChange> = {}): FileChange => ({
   path,
