@@ -111,7 +111,7 @@ it.each([
   ['nau-web', 'src/pages/Home.vue'],
   ['nau-lib-ui', 'src/components/Nav.vue'],
   ['nau-lib-core', 'src/utils/date.ts'],
-])('retains shared protections in %s without changing festival policy', (target, path) => {
+])('retains shared protections in %s', (target, path) => {
   const policy = targetPolicy(target, shared)
   for (const protectedPath of [
     'package.json',
@@ -133,6 +133,6 @@ it.each([
   expect(evaluate(policy, [change(path, { added: 150 })]).level).toBe('R2')
   expect(evaluate(policy, [change(path, { addedLines: ['it.skip("test")'] })]).level).toBe('R2')
   expect(policy.contentLinks).toBeUndefined()
-  expect(evaluate(shared, [change('README.md')]).level).toBe('R2')
-  expect(shared.contentLinks).toBeDefined()
+  expect(shared.contentLinks).toBeUndefined()
+  expect([shared.levels.R0.paths, shared.levels.R1.paths]).toEqual([[], []])
 })

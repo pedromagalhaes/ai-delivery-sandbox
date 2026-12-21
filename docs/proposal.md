@@ -9,7 +9,6 @@ A visitor can inspect the resulting code, checks, model cost and review history.
 
 The automatic Jira check ends before code generation. The owner can separately
 authorize [manual Jira delivery](jira-delivery.md) for a specific transition.
-The original GitHub Issues workflow continues to target the festival.
 
 ```mermaid
 flowchart TD
@@ -30,31 +29,20 @@ flowchart TD
     Recheck --> Isolated[Agent in selected repository]
     Isolated --> Policy[Target policy and isolated checks]
     Policy -->|Eligible tree and fresh approval| TargetPR[New target PR for review]
-    TargetPR --> Log
-
-    Issue[GitHub Issue] -->|ai-pilot| Intake[Collect ticket and pin festival revision]
-    Intake --> Prompt[Prepare delivery prompt]
-    Prompt --> Agent[Claude Code]
-    Agent --> Gate[Check patch against policy]
-    Gate -->|Allowed patch| Tests[Run checks]
-    Tests --> Publish[Report outcome and record run]
-    Gate -->|Blocked or no patch| Publish
-    Publish -->|Eligible patch| PR[Festival PR for human review]
-    Publish --> Log[run-log branch]
+    TargetPR --> Log[run-log branch]
     Log --> Snapshot[Build nau-web snapshot]
 ```
 
 For example, the Jira request to update the homepage headline selected
-`nau-web`. The [transition run](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50815758694)
-found the target and four lines of acceptance criteria. It left the homepage
-unchanged. The [festival examples](../README.md#festival-examples) illustrate
-the separate path that already produces PRs.
+`nau-web`. The [delivery run](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50839273707)
+changed both translations, passed the six site checks and opened
+[nau-web#4](https://github.com/pedromagalhaes/nau-web/pull/4) at risk R1.
 
 ## Repository responsibilities
 
 | Repository | Owns today | Example change |
 |---|---|---|
-| [ai-delivery-sandbox](../README.md) | Workflows, intake, risk policy, reporting and Northlight Festival | Adjust a risk rule or fix festival copy |
+| [ai-delivery-sandbox](../README.md) | Workflows, intake, risk policy and reporting | Adjust a risk rule |
 | [nau-web](https://github.com/pedromagalhaes/nau-web) | Site pages, translations, snapshot and metrics | Update a translated headline |
 | [nau-lib-ui](https://github.com/pedromagalhaes/nau-lib-ui) | Vue components, design tokens and shared CSS | Fix how a countdown lays out its labels |
 | [nau-lib-core](https://github.com/pedromagalhaes/nau-lib-core) | TypeScript logic, models, services and fixtures | Fix how a countdown computes remaining time |
@@ -62,22 +50,21 @@ the separate path that already produces PRs.
 A library fix reaches the site after a maintainer releases a version and the
 site adopts it. Check the installed version when investigating a site issue.
 
-## Festival delivery decisions
-
-For the stricter Jira publication rules see [manual delivery](jira-delivery.md#boundaries-and-results).
+## Delivery decisions
 
 The agent container has no repository credentials. It reaches the model
 through a proxy with a separate spending limit. The [gate](../scripts/gate.ts)
-classifies the patch using the [festival policy](../policy/policy.json).
-The [reporter](../scripts/report.ts) combines that decision with check results.
+classifies the patch using the [shared policy](../policy/policy.json) and the
+[target profile](../policy/targets.json).
 
 | Result | Handling |
 |---|---|
-| R0 or R1, checks pass | Open or update a PR for review |
-| R2, such as a change exceeding five files or 150 lines | Draft PR for developer triage |
-| Allowed patch with failing checks | Draft PR with check results |
-| R3, such as a forbidden path or added external resource | Block the patch |
-| More information needed or outside scope | Explain the outcome on the issue |
+| R0 or R1, checks pass | Open a PR for review |
+| R2, such as a change exceeding five files or 150 lines, checks pass | Draft PR for developer triage |
+| R3, failed or missing checks | No PR |
+| More information needed or outside scope | No PR. The outcome stays in the Actions run |
+
+See [manual delivery](jira-delivery.md#boundaries-and-results) for the full publication rules.
 
 The checks job runs generated code with network access. The workflow takes
 the E2E suite from the base revision. Separate PR checks and human review
@@ -91,17 +78,15 @@ entry point for the planned demo.
 | Stage | Status | Milestone |
 |---|---|---|
 | 1. Document the design | Complete | Describe the current workflows and planned routing. |
-| 2. Connect Jira intake | Dry run verified | Both sources use the same delivery ticket and prompt builder. Jira stops before code generation. |
-| 3. Support explicit targets | Site verified in Actions | Select the policy and check the pinned baseline of each explicit target. |
+| 2. Connect Jira intake | Complete | Jira uses the delivery ticket and prompt builder. Intake stops before code generation. |
+| 3. Support explicit targets | Complete | Select the policy and check the pinned baseline of each explicit target. |
 | 4. Update the public site | Deployed | Validate historical and multi-repository records together. |
-| 5. Exercise NAU-4 | Manual workflow prepared, live run pending | Obtain fresh approval and verify the homepage PR, checks and run record. |
+| 5. Exercise NAU-4 | Complete | The homepage PR, checks and run record were verified, and the festival was retired. |
 | 6. Discover the target | Planned | Support AI-assisted repository selection for **Not sure**. |
 | 7. Update Jira | Planned | Distinguish starting work, opening a PR and merging it. |
 | 8. Exercise both libraries | Planned | Verify a ticket for each library, including distribution checks. |
 
-Deploy the compatible site reader before publishing records for external PRs.
-The festival can be retired after a successful site ticket. Library releases
-and dependency upgrades remain separate maintainer actions.
+Library releases and dependency upgrades remain separate maintainer actions.
 
 ## Proposed controls and open decisions
 

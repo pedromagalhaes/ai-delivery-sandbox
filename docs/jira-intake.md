@@ -8,7 +8,7 @@ in memory. The script reports the target and criteria line count on success.
 Use fictional tickets only. Dispatch inputs may be visible on GitHub.
 
 This workflow cannot start the agent, change Jira, create a PR or append to
-the public run log. The GitHub Issues pipeline remains independent.
+the public run log.
 
 ## Verified demo
 
@@ -96,9 +96,8 @@ the existing Jira Automation rule. To exercise the shared intake on main:
    and exact transition. The update timestamp must match the change timestamp.
    Requests older than 15 minutes or dated in the future are rejected.
 3. Look for `Delivery dry run: prepared`. The [adapter](../scripts/delivery-ticket.ts)
-   preserves the request, criteria, revision and target and builds the same
-   prompt format as GitHub Issues. The prompt stays in memory. Jira tickets
-   never enter the GitHub issue publisher.
+   preserves the request, criteria, revision and target and builds the
+   delivery prompt. The prompt stays in memory.
 4. Repeat the transition-mode dispatch without changing Jira within the
    15-minute window. Expect `duplicate` once the first receipt is visible.
    A new To Do to Ready for AI transition has its own changelog ID.
