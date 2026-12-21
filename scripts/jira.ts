@@ -1,3 +1,5 @@
+import { isTarget } from './targets.ts'
+
 type ObjectValue = Record<string, unknown>
 
 function object(value: unknown): ObjectValue {
@@ -42,7 +44,7 @@ export function parseJiraIssue(data: unknown, key: string, fromTransition: boole
 
   const target = custom('Target repository')
   const repo = target == null ? null : required(object(target).value, 'Target repository')
-  if (repo && !['nau-web', 'nau-lib-ui', 'nau-lib-core', 'Not sure'].includes(repo)) {
+  if (repo && repo !== 'Not sure' && !isTarget(repo)) {
     throw new Error('Unknown target repository')
   }
   const criteria = required(plainText(custom('Acceptance criteria')), 'Acceptance criteria')

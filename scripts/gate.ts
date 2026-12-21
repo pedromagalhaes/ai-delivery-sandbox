@@ -1,6 +1,7 @@
 export type RiskLevel = 'R0' | 'R1' | 'R2' | 'R3'
 
 export interface Policy {
+  forbidUnlisted?: boolean
   forbidden: { paths: string[]; result: RiskLevel }
   externalResources: { addedLinePatterns: string[]; allowedOrigins: string[]; result: RiskLevel }
   contentLinks?: { paths: string[]; addedLinePattern: string; result: RiskLevel }
@@ -206,7 +207,8 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
   const r1 = [...policy.levels.R0.paths, ...policy.levels.R1.paths]
   if (!allPaths.every((p) => matchesAny(p, r0))) {
     const outside = allPaths.filter((p) => !matchesAny(p, r1))
-    if (outside.length > 0) raise('R2', `outside allowed paths: ${outside.join(', ')}`)
+    if (outside.length > 0)
+      raise(policy.forbidUnlisted ? 'R3' : 'R2', `outside allowed paths: ${outside.join(', ')}`)
     else raise('R1', 'code change in allowed paths')
   }
 

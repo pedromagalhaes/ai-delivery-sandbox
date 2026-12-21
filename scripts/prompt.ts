@@ -1,8 +1,13 @@
+import { targetPlan } from './targets.ts'
 import type { DeliveryTicket } from './delivery-ticket.ts'
 
 export const RESULT_PATH = '.agent/result.json'
 
 export function buildPrompt(ticket: DeliveryTicket): string {
+  const target = ticket.source === 'jira' ? targetPlan(ticket.requestedTarget ?? '') : null
+  const scope = target
+    ? `Work only in ${target.repository}. If another repository owns the fix, return out_of_scope and explain where it belongs. Run each of these checks separately: ${target.agentCommands.join(', ')}.`
+    : 'Run pnpm lint, pnpm type-check and pnpm test separately.'
   return `You are the coding agent of an automated delivery pipeline for this repository.
 
 Read AGENTS.md first and follow it. It lists commands, conventions, forbidden paths and the definition of done.
@@ -16,9 +21,9 @@ ${JSON.stringify(ticket, null, 2).replaceAll('<', '\\u003c')}
 "comments" holds the conversation so far, oldest first: answers from the requester and notes from maintainers are part of the request, and comments from the bot are your earlier questions. "images" lists screenshots already saved in the repository: open them with the Read tool. You have no network access, so don't try to open URLs.
 
 Decide one of:
-- "implement": the request is clear, fits AGENTS.md and needs no forbidden path. Make the smallest change that does it, in every locale, with a unit test for bug fixes. Then run pnpm lint, pnpm type-check and pnpm test, and fix what fails.
+- "implement": the request is clear, fits AGENTS.md and needs no forbidden path. Make the smallest change that does it, in every locale, with a unit test for bug fixes. ${scope} Fix what fails.
 - "needs_info": you can't implement it without guessing. Don't change any files. Ask specific questions the requester can answer without technical knowledge.
-- "out_of_scope": it needs a forbidden path, a dependency change, a new external resource, a deployment, or isn't a change to this site. Don't change any files. Explain why in plain language.
+- "out_of_scope": it needs a forbidden path, a dependency change, a new external resource, a deployment, or is outside this repository. Don't change any files. Explain why in plain language.
 
 If only part of the request is valid, implement that part and explain the rest in "notes".
 

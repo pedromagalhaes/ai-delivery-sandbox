@@ -1,0 +1,138 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs'
+import { afterEach, expect, it, vi } from 'vitest'
+import { evaluate, type FileChange, type Policy } from '../gate.ts'
+import { isTarget, resolveTarget, targetPlan, targetPolicy } from '../targets.ts'
+
+const shared = JSON.parse(
+  readFileSync(new URL('../../policy/policy.json', import.meta.url), 'utf8'),
+) as Policy
+const sha = 'a'.repeat(40)
+const ref = { ref: 'refs/heads/main', object: { type: 'commit', sha } }
+const change = (path: string, extra: Partial<FileChange> = {}): FileChange => ({
+  path,
+  status: 'M',
+  added: 1,
+  deleted: 1,
+  addedLines: ['updated'],
+  ...extra,
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+it.each(['nau-web', 'nau-lib-ui', 'nau-lib-core'])(
+  'pins only the public main ref of %s',
+  async (name) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(ref))
+    vi.stubGlobal('fetch', request)
+    const plan = await resolveTarget(name)
+    expect(plan.repository).toBe('pedromagalhaes/' + name)
+    expect(plan.sha).toBe(sha)
+    expect(request).toHaveBeenCalledWith(
+      'https://api.github.com/repos/pedromagalhaes/' + name + '/git/ref/heads/main',
+      expect.objectContaining({
+        redirect: 'error',
+        headers: { Accept: 'application/vnd.github+json' },
+      }),
+    )
+    const web = name === 'nau-web'
+    expect(plan.checks).toEqual([
+      'lint',
+      'format:check',
+      'type-check',
+      'test',
+      ...(web ? ['build-only', 'test:e2e'] : ['build', 'verify:dist']),
+    ])
+    expect(plan.baseOnlyPaths).toEqual(web ? ['e2e', 'playwright.config.ts'] : [])
+    expect(plan.agentCommands).toEqual(
+      plan.checks.filter((c) => c !== 'test:e2e').map((c) => 'pnpm ' + c),
+    )
+  },
+)
+
+it('rejects unknown owners, paths and inherited keys before making requests', async () => {
+  const request = vi.fn<typeof fetch>()
+  vi.stubGlobal('fetch', request)
+  for (const name of [
+    '',
+    'Not sure',
+    'ai-delivery-sandbox',
+    'constructor',
+    '__proto__',
+    'other/nau-web',
+    '../nau-web',
+    'nau-web\nsha=other',
+  ]) {
+    expect(isTarget(name)).toBe(false)
+    expect(() => targetPlan(name)).toThrow('Unknown target')
+    await expect(resolveTarget(name)).rejects.toThrow('Unknown target')
+  }
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('does not fall back to a branch on lookup failure or a malformed ref', async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ ...ref, ref: 'refs/heads/dev' }))
+    .mockResolvedValueOnce(Response.json({ ...ref, object: { type: 'tag', sha } }))
+    .mockResolvedValueOnce(
+      Response.json({ ...ref, object: { type: 'commit', sha: sha + '\nx=1' } }),
+    )
+  vi.stubGlobal('fetch', request)
+  await expect(resolveTarget('nau-web')).rejects.toThrow('Target revision HTTP 404')
+  for (let i = 0; i < 3; i++)
+    await expect(resolveTarget('nau-web')).rejects.toThrow('Invalid target revision')
+})
+
+it.each([
+  ['nau-web', 'src/i18n/en.json', 'R0'],
+  ['nau-web', 'src/i18n/pt.json', 'R0'],
+  ['nau-web', 'src/pages/HomePage.vue', 'R1'],
+  ['nau-web', 'src/data/stats.ts', 'R3'],
+  ['nau-web', 'src/router.ts', 'R3'],
+  ['nau-web', 'index.html', 'R3'],
+  ['nau-lib-ui', 'src/theme/tokens.css', 'R0'],
+  ['nau-lib-ui', 'src/theme/base.css', 'R1'],
+  ['nau-lib-ui', 'src/components/BaseButton.vue', 'R1'],
+  ['nau-lib-ui', 'src/index.ts', 'R3'],
+  ['nau-lib-core', 'src/composables/useCountdown.ts', 'R1'],
+  ['nau-lib-core', 'src/utils/links.ts', 'R1'],
+  ['nau-lib-core', 'src/fixtures/index.ts', 'R3'],
+  ['nau-lib-core', 'src/services/newsletter.ts', 'R3'],
+  ['nau-lib-core', 'src/theme/tokens.css', 'R3'],
+])('%s classifies %s as %s', (target, path, level) => {
+  expect(evaluate(targetPolicy(target, shared), [change(path)]).level).toBe(level)
+})
+
+it.each([
+  ['nau-web', 'src/pages/Home.vue'],
+  ['nau-lib-ui', 'src/components/Nav.vue'],
+  ['nau-lib-core', 'src/utils/date.ts'],
+])('retains shared protections in %s without changing festival policy', (target, path) => {
+  const policy = targetPolicy(target, shared)
+  for (const protectedPath of [
+    'package.json',
+    '.github/workflows/check.yml',
+    'scripts/check.ts',
+    'AGENTS.md',
+    'vite.config.ts',
+    'pnpm-lock.yaml',
+  ]) {
+    expect(evaluate(policy, [change(protectedPath)]).level).toBe('R3')
+  }
+  for (const edit of [
+    { mode: '120000' },
+    { addedLines: ['fetch(url)'] },
+    { oldPath: 'src/index.ts' },
+  ]) {
+    expect(evaluate(policy, [change(path, edit)]).level).toBe('R3')
+  }
+  expect(evaluate(policy, [change(path, { added: 150 })]).level).toBe('R2')
+  expect(evaluate(policy, [change(path, { addedLines: ['it.skip("test")'] })]).level).toBe('R2')
+  expect(policy.contentLinks).toBeUndefined()
+  expect(evaluate(shared, [change('README.md')]).level).toBe('R2')
+  expect(shared.contentLinks).toBeDefined()
+})

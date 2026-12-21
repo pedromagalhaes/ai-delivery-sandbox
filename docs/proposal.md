@@ -19,7 +19,9 @@ flowchart TD
     Read --> Parse
     Parse --> Summary[Report target and criteria count in Actions]
     Summary -->|Configured transition only| Approval[Check latest change and receipt]
-    Approval -->|Fresh explicit target| Dry[Prepare prompt in memory and record receipt]
+    Approval -->|Fresh explicit target| Dry[Prepare prompt and pin target main]
+    Dry --> Receipt[Record preparation receipt]
+    Receipt --> Baseline[Check unchanged target with selected profile]
 
     Issue[GitHub Issue] -->|ai-pilot| Intake[Collect ticket and pin festival revision]
     Intake --> Prompt[Prepare delivery prompt]
@@ -78,9 +80,9 @@ entry point for the planned demo.
 | Stage | Status | Milestone |
 |---|---|---|
 | 1. Document the design | Complete | Describe the current workflows and planned routing. |
-| 2. Connect Jira intake | Dry run implemented | Both sources use the same delivery ticket and prompt builder. Jira stops before execution. |
-| 3. Support explicit targets | Next | Select the policy and checks for each of the three NAU repositories. |
-| 4. Update the public site | Planned | Validate historical and multi-repository records together. |
+| 2. Connect Jira intake | Dry run verified | Both sources use the same delivery ticket and prompt builder. Jira stops before code generation. |
+| 3. Support explicit targets | Implemented, awaiting Actions validation | Select the policy and check the pinned baseline of each explicit target. |
+| 4. Update the public site | Next | Validate historical and multi-repository records together. |
 | 5. Exercise NAU-4 | Planned | Obtain fresh approval and verify the homepage PR, checks and run record. |
 | 6. Discover the target | Planned | Support AI-assisted repository selection for **Not sure**. |
 | 7. Update Jira | Planned | Distinguish starting work, opening a PR and merging it. |
