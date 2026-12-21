@@ -30,8 +30,9 @@ can differ between sites. Use the NAU project and a fictional ticket.
 | Acceptance criteria | Multiline text or a list. The reader counts non-empty lines. |
 | Target repository | Single selection of `nau-web`, `nau-lib-ui`, `nau-lib-core` or `Not sure`. An empty selection is allowed. |
 
-The reader rejects missing or ambiguous custom field definitions. It treats an
-empty selection and **Not sure** as unassigned. Neither starts discovery today.
+The reader rejects missing or ambiguous custom field definitions. It preserves
+the requested choice even when no repository is resolved. An empty field
+reports `missing target` and **Not sure** reports `discovery pending` in a dry run.
 
 ## Manual check on a new installation
 
@@ -80,13 +81,32 @@ If the audit log reports HTTP 401, check that the hidden Authorization value
 includes the word `Bearer`, a space and the GitHub token. The Jira API token
 belongs in Actions. Keep both values out of screenshots and logs.
 
-## Planned connection to delivery
+## Test the delivery input without running the agent
 
-See the [shared roadmap](proposal.md#implementation-order) for sequencing.
-The following checks are proposed for future agent runs.
+Preview only validates the current ticket. Transition mode still checks the
+current status. With no `JIRA_APPROVER_ID` secret it stops there, preserving
+the existing Jira Automation rule. To exercise the shared intake on main:
 
-Transition mode checks current state only. It does not authenticate the
-transition author or bind approval to a particular revision. Before connecting
-the delivery jobs, check the transition history and author, reject later edits,
-deduplicate approvals, require a known target and apply its sandbox policy.
-Keep Jira credentials out of the agent and checks jobs.
+1. Set the Actions secret `JIRA_APPROVER_ID` to the authorized reviewer's
+   Atlassian account ID. Use the account that moves the ticket on the board.
+2. Select a repository and make a fresh To Do to Ready for AI transition.
+   The reader checks the latest Jira changelog entry, including the author
+   and exact transition. The update timestamp must match the change timestamp.
+   Requests older than 15 minutes or dated in the future are rejected.
+3. Look for `Delivery dry run: prepared`. The [adapter](../scripts/delivery-ticket.ts)
+   preserves the request, criteria, revision and target and builds the same
+   prompt format as GitHub Issues. The prompt stays in memory. Jira tickets
+   never enter the GitHub issue publisher.
+4. Repeat the transition-mode dispatch without changing Jira within the
+   15-minute window. Expect `duplicate` once the first receipt is visible.
+   A new To Do to Ready for AI transition has its own changelog ID.
+
+Actions serializes runs by mode and ticket key. It uses Actions read access
+to look up a one-day artifact named with the ticket key and change ID. The
+file contains only the word `prepared`. A missing or delayed upload can allow
+the same rehearsal again. The lookup and upload are separate operations.
+
+This rehearsal checks the latest Jira state at read time. A dispatch contains
+only a key and mode, so it cannot identify the original transition on its own.
+Before starting a paid run, bind the dispatch to the approved revision,
+recheck it and claim the approval atomically. See the [roadmap](proposal.md#implementation-order).

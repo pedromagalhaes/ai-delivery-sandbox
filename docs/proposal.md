@@ -18,9 +18,12 @@ flowchart TD
     Preview[Manual preview] -->|Any status| Parse[Validate ticket fields]
     Read --> Parse
     Parse --> Summary[Report target and criteria count in Actions]
+    Summary -->|Configured transition only| Approval[Check latest change and receipt]
+    Approval -->|Fresh explicit target| Dry[Prepare prompt in memory and record receipt]
 
     Issue[GitHub Issue] -->|ai-pilot| Intake[Collect ticket and pin festival revision]
-    Intake --> Agent[Claude Code]
+    Intake --> Prompt[Prepare delivery prompt]
+    Prompt --> Agent[Claude Code]
     Agent --> Gate[Check patch against policy]
     Gate -->|Allowed patch| Tests[Run checks]
     Tests --> Publish[Report outcome and record run]
@@ -75,8 +78,8 @@ entry point for the planned demo.
 | Stage | Status | Milestone |
 |---|---|---|
 | 1. Document the design | Complete | Describe the current workflows and planned routing. |
-| 2. Connect Jira intake | Next | Feed a normalized Jira ticket into delivery while keeping preview read-only. |
-| 3. Support explicit targets | Planned | Select the policy and checks for each of the three NAU repositories. |
+| 2. Connect Jira intake | Dry run implemented | Both sources use the same delivery ticket and prompt builder. Jira stops before execution. |
+| 3. Support explicit targets | Next | Select the policy and checks for each of the three NAU repositories. |
 | 4. Update the public site | Planned | Validate historical and multi-repository records together. |
 | 5. Exercise NAU-4 | Planned | Obtain fresh approval and verify the homepage PR, checks and run record. |
 | 6. Discover the target | Planned | Support AI-assisted repository selection for **Not sure**. |
@@ -89,9 +92,8 @@ and dependency upgrades remain separate maintainer actions.
 
 ## Proposed controls and open decisions
 
-- **Approval.** Decide how to verify the approver, bind approval to a ticket
-  revision and prevent duplicate execution before enabling the delivery agent.
-- **Routing.** Distinguish an empty selection from an explicit **Not sure**.
+- **Approval.** The [dry run](jira-intake.md) checks the latest transition and skips recorded rehearsals. Bind the dispatch to that revision and make duplicate prevention atomic before enabling paid runs.
+- **Routing.** The reader distinguishes an empty selection from **Not sure**.
   The proposal allows read-only inspection across repositories, then one
   writable target. Decide when to request clarification or report a mismatch.
 - **Policy.** Keep control scripts and target policies in the sandbox. Review

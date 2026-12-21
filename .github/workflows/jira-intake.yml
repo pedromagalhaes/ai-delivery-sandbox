@@ -17,6 +17,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: jira-intake-${{ inputs.mode }}-${{ inputs.issue_key }}
+  cancel-in-progress: false
 
 jobs:
   intake:
@@ -31,6 +36,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Read and validate Jira ticket
+        id: intake
         run: node scripts/jira-cli.ts
         env:
           JIRA_KEY: ${{ inputs.issue_key }}
@@ -38,3 +44,16 @@ jobs:
           JIRA_CLOUD_ID: ${{ vars.JIRA_CLOUD_ID }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Write a content-free receipt
+        if: steps.intake.outputs.marker != ''
+        run: echo prepared > "$RUNNER_TEMP/jira-receipt.txt"
+      - name: Record dry run without ticket content
+        if: steps.intake.outputs.marker != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.intake.outputs.marker }}
+          path: ${{ runner.temp }}/jira-receipt.txt
+          if-no-files-found: error
+          retention-days: 1
