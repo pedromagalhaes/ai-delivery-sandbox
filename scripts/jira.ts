@@ -57,9 +57,32 @@ export function parseJiraIssue(data: unknown, key: string, fromTransition: boole
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean),
+    requestedTarget: repo,
     targetRepository: repo === 'Not sure' ? null : repo,
     updated: required(fields.updated, 'updated'),
   }
+}
+
+async function jiraGet(
+  key: string,
+  query: URLSearchParams,
+  path: string,
+  cloudId: string,
+  authorization: string,
+) {
+  if (!/^NAU-[1-9]\d{0,9}$/.test(key)) throw new Error('Invalid NAU key')
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(cloudId))
+    throw new Error('Invalid Jira cloud ID')
+  const url = new URL(`https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3/issue/${key}`)
+  url.pathname += path
+  url.search = query.toString()
+  const response = await fetch(url, {
+    headers: { Authorization: authorization, Accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!response.ok) throw new Error('Jira HTTP ' + response.status)
+  return object(await response.json())
 }
 
 export async function readJiraIssue(
@@ -68,17 +91,48 @@ export async function readJiraIssue(
   cloudId: string,
   authorization: string,
 ) {
-  if (!/^NAU-[1-9]\d{0,9}$/.test(key)) throw new Error('Invalid NAU key')
-  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(cloudId))
-    throw new Error('Invalid Jira cloud ID')
-  const url = new URL(`https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3/issue/${key}`)
-  url.searchParams.set('expand', 'names')
-  url.searchParams.set('fields', '*all,-comment,-attachment,-worklog')
-  const response = await fetch(url, {
-    headers: { Authorization: authorization, Accept: 'application/json' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
+  const query = new URLSearchParams({
+    expand: 'names',
+    fields: '*all,-comment,-attachment,-worklog',
   })
-  if (!response.ok) throw new Error('Jira HTTP ' + response.status)
-  return parseJiraIssue(await response.json(), key, fromTransition)
+  return parseJiraIssue(await jiraGet(key, query, '', cloudId, authorization), key, fromTransition)
+}
+
+export async function latestJiraChange(key: string, cloudId: string, authorization: string) {
+  const page = (startAt: number) =>
+    jiraGet(
+      key,
+      new URLSearchParams({ startAt: String(startAt), maxResults: '1' }),
+      '/changelog',
+      cloudId,
+      authorization,
+    )
+  const first = await page(0)
+  const total = first.total
+  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 1)
+    throw new Error('Missing Jira history')
+  const last = total === 1 ? first : await page(total - 1)
+  if (
+    last.total !== total ||
+    last.startAt !== total - 1 ||
+    !Array.isArray(last.values) ||
+    last.values.length !== 1
+  ) {
+    throw new Error('Incomplete or changing Jira history')
+  }
+  const change = object(last.values[0])
+  if (!Array.isArray(change.items)) throw new Error('Missing Jira changes')
+  const statuses = change.items.map(object).filter((item) => item.fieldId === 'status')
+  if (
+    statuses.length !== 1 ||
+    statuses[0]?.fromString !== 'To Do' ||
+    statuses[0]?.['toString'] !== 'Ready for AI'
+  ) {
+    throw new Error('Expected a fresh To Do to Ready for AI transition')
+  }
+  return {
+    id: required(change.id, 'change ID'),
+    created: required(change.created, 'change timestamp'),
+    actor: required(object(change.author).accountId, 'transition author'),
+  }
 }

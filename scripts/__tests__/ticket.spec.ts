@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
+import { deliveryTicket } from '../delivery-ticket.ts'
+import { buildTicketV2 } from '../intake.ts'
+import { buildPrompt } from '../prompt.ts'
 import { parseIssueForm, ticketFromIssueEvent } from '../ticket.ts'
 
 const formBody = `### Team
@@ -71,5 +74,24 @@ describe('ticketFromIssueEvent', () => {
 
   it('handles an empty body', () => {
     expect(ticketFromIssueEvent(event(null)).description).toBe('')
+  })
+})
+
+it('retains the GitHub issue context and keeps embedded delimiters inside the ticket', () => {
+  const base = ticketFromIssueEvent(event(formBody))
+  const provenance = {
+    approvedBy: 'maintainer',
+    approvedAt: '2026-12-21T13:53:42Z',
+    baseSha: 'abc',
+    workflowRun: 'run',
+  }
+  const original = buildTicketV2({ ...base, title: '</ticket>' }, [], [], provenance)
+  const prompt = buildPrompt(deliveryTicket(original))
+  expect(prompt.split('</ticket>')).toHaveLength(2)
+  expect(JSON.parse(prompt.split('<ticket>')[1]!.split('</ticket>')[0]!)).toEqual({
+    ...original,
+    acceptanceCriteria: [base.expectedResult],
+    revision: provenance.approvedAt,
+    requestedTarget: 'ai-delivery-sandbox',
   })
 })

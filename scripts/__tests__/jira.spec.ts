@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
-import { parseJiraIssue, readJiraIssue } from '../jira.ts'
+import { prepareTransition } from '../jira-dry-run.ts'
+import { latestJiraChange, parseJiraIssue, readJiraIssue } from '../jira.ts'
 
 const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
 const criteria = [
@@ -92,4 +93,181 @@ it('rejects invalid input before sending requests and omits Jira error bodies', 
   await expect(readJiraIssue('NAU-4', false, 'bad', 'mock')).rejects.toThrow('cloud')
   expect(request).not.toHaveBeenCalled()
   await expect(readJiraIssue('NAU-4', false, cloud, 'mock')).rejects.toThrow(/^Jira HTTP 403$/)
+})
+
+const ready = {
+  ...issue,
+  fields: {
+    ...issue.fields,
+    status: { name: 'Ready for AI' },
+    updated: '2026-12-21T13:53:42.453+0000',
+  },
+}
+const ticket = parseJiraIssue(ready, 'NAU-4', true)
+const change = { id: '123', actor: 'reviewer', created: ticket.updated }
+const now = Date.parse(ticket.updated) + 5000
+const unseen = async () => false
+
+it('prepares the Jira request through the delivery prompt without inventing an issue number', async () => {
+  const result = await prepareTransition(ticket, change, 'reviewer', unseen, now)
+  if (result.outcome !== 'prepared') throw new Error('Expected prepared request')
+  expect(result.marker).toBe('jira-dry-run-NAU-4-123')
+  const payload = JSON.parse(result.prompt.split('<ticket>')[1]!.split('</ticket>')[0]!)
+  expect(payload).toEqual({
+    source: 'jira',
+    id: 'NAU-4',
+    requestedTarget: 'nau-web',
+    title: ticket.title,
+    description: ticket.description,
+    type: 'Content update',
+    acceptanceCriteria: criteria,
+    revision: ticket.updated,
+    comments: [],
+    images: [],
+  })
+})
+
+it('preserves empty and undecided targets without preparing either for delivery', async () => {
+  for (const [value, outcome] of [
+    [null, 'missing target'],
+    ['Not sure', 'discovery pending'],
+  ] as const) {
+    const data = { ...ready, fields: { ...ready.fields, customfield_12: value ? { value } : null } }
+    const parsed = parseJiraIssue(data, 'NAU-4', true)
+    expect(await prepareTransition(parsed, change, 'reviewer', unseen, now)).toEqual({ outcome })
+  }
+})
+
+it('rejects edited, expired, malformed and unauthorized transitions before looking up receipts', async () => {
+  const lookup = vi.fn<(marker: string) => Promise<boolean>>()
+  for (const [invalid, reason] of [
+    [{ ...change, created: '2026-12-21T13:53:42.452Z' }, 'revision'],
+    [{ ...change, actor: 'other' }, 'actor'],
+    [{ ...change, id: '123\nmarker=forged' }, 'identity'],
+    [{ ...change, created: 'unknown' }, 'revision'],
+  ] as const) {
+    await expect(prepareTransition(ticket, invalid, 'reviewer', lookup, now)).rejects.toThrow(
+      reason,
+    )
+  }
+  await expect(prepareTransition(ticket, change, 'reviewer', lookup, now + 900000)).rejects.toThrow(
+    'Stale',
+  )
+  expect(lookup).not.toHaveBeenCalled()
+})
+
+it('skips an already prepared transition and fails closed on receipt lookup errors', async () => {
+  const seen = async (name: string) => name === 'jira-dry-run-NAU-4-123'
+  expect(await prepareTransition(ticket, change, 'reviewer', seen, now)).toEqual({
+    outcome: 'duplicate',
+  })
+  expect(
+    (await prepareTransition(ticket, { ...change, id: '124' }, 'reviewer', seen, now)).outcome,
+  ).toBe('prepared')
+  await expect(
+    prepareTransition(
+      ticket,
+      change,
+      'reviewer',
+      async () => {
+        throw new Error('offline')
+      },
+      now,
+    ),
+  ).rejects.toThrow('offline')
+})
+
+const transition = {
+  id: change.id,
+  created: change.created,
+  author: { accountId: change.actor },
+  items: [{ fieldId: 'status', fromString: 'To Do', toString: 'Ready for AI' }],
+}
+
+it('reads the newest Jira change even when history spans multiple pages', async () => {
+  const request = vi
+    .fn<(url: URL) => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json({ total: 120, startAt: 0, values: [{}] }))
+    .mockResolvedValueOnce(Response.json({ total: 120, startAt: 119, values: [transition] }))
+  vi.stubGlobal('fetch', request)
+  expect(await latestJiraChange('NAU-4', cloud, 'mock')).toEqual(change)
+  const url = request.mock.calls[1]![0]
+  expect(url.pathname).toMatch(/NAU-4\/changelog$/)
+  expect(url.searchParams.get('startAt')).toBe('119')
+})
+
+it('rejects an edit after approval and inconsistent Jira history', async () => {
+  const request = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(
+      Response.json({
+        total: 1,
+        startAt: 0,
+        values: [{ ...transition, items: [{ fieldId: 'summary' }] }],
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ total: 3 }))
+    .mockResolvedValueOnce(Response.json({ total: 4, startAt: 2, values: [transition] }))
+  vi.stubGlobal('fetch', request)
+  await expect(latestJiraChange('NAU-4', cloud, 'mock')).rejects.toThrow('fresh')
+  await expect(latestJiraChange('NAU-4', cloud, 'mock')).rejects.toThrow('changing')
+})
+
+const write = vi.hoisted(() => vi.fn<(path: string, value: string) => void>())
+vi.mock('node:fs', () => ({ appendFileSync: write }))
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  write.mockReset()
+})
+
+function mockWorkflow(mode: string, approver: string) {
+  vi.resetModules()
+  vi.setSystemTime(now)
+  vi.stubEnv('JIRA_CLOUD_ID', cloud)
+  vi.stubEnv('JIRA_KEY', ticket.key)
+  vi.stubEnv('JIRA_MODE', mode)
+  vi.stubEnv('JIRA_APPROVER_ID', approver)
+  vi.stubEnv('JIRA_EMAIL', 'fake')
+  vi.stubEnv('JIRA_API_TOKEN', 'mock')
+  vi.stubEnv('GITHUB_TOKEN', 'mock')
+  vi.stubEnv('GITHUB_REPOSITORY', 'owner/demo')
+  vi.stubEnv('GITHUB_OUTPUT', 'mock-output')
+  const request = vi
+    .fn<(url: URL) => Promise<Response>>()
+    .mockResolvedValueOnce(Response.json(ready))
+    .mockResolvedValueOnce(Response.json({ startAt: 0, total: 1, values: [transition] }))
+  vi.stubGlobal('fetch', request)
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  return { request, log }
+}
+
+it.each([
+  ['preview', 'reviewer'],
+  ['transition', ''],
+])('keeps %s validation separate from approval processing', async (mode, approver) => {
+  const { request } = mockWorkflow(mode, approver)
+  await import('../jira-cli.ts')
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('only outputs the receipt name for a verified transition', async () => {
+  const { request, log } = mockWorkflow('transition', 'reviewer')
+  request.mockResolvedValueOnce(Response.json({ total_count: 0 }))
+  await import('../jira-cli.ts')
+  expect(String(request.mock.calls[2]![0])).toBe(
+    'https://api.github.com/repos/owner/demo/actions/artifacts?name=jira-dry-run-NAU-4-123',
+  )
+  expect(write.mock.calls).toEqual([['mock-output', 'marker=jira-dry-run-NAU-4-123\n']])
+  expect(JSON.stringify(log.mock.calls)).not.toContain(ticket.title)
+})
+
+it('stops without a receipt when Actions returns a malformed lookup', async () => {
+  const { request } = mockWorkflow('transition', 'reviewer')
+  request.mockResolvedValueOnce(Response.json({}))
+  await expect(import('../jira-cli.ts')).rejects.toThrow('artifact count')
+  expect(write).not.toHaveBeenCalled()
 })

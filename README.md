@@ -8,10 +8,10 @@ NAU is a software delivery demo. The requests are fictional. The code changes, c
 
 | Entry point | What happens today | Where it stops |
 |---|---|---|
-| [Jira Cloud](docs/jira-intake.md) | Moving a request from **To Do** to **Ready for AI** starts a [read-only workflow](.github/workflows/jira-intake.yml). It checks the current status and reads the form fields. | The Actions log reports the selected repository and criteria line count. No agent runs and no PR opens. |
+| [Jira Cloud](docs/jira-intake.md) | Moving a request from **To Do** to **Ready for AI** starts a [read-only workflow](.github/workflows/jira-intake.yml). It checks the current status and reads the form fields. | With an approver configured, the workflow can also prepare the delivery prompt in memory. No agent runs and no PR opens. |
 | [GitHub Issues](.github/ISSUE_TEMPLATE/change-request.yml) | Adding `ai-pilot` to an open issue starts the [delivery workflow](.github/workflows/agent.yml). | The agent can propose a change to Northlight Festival in this repository. A developer reviews the result. |
 
-Jira is the main entry point for the planned multi-repository demo. The next step is to connect its validated tickets to delivery. Explicit target selection will come first, followed by automatic discovery for **Not sure**. Today the festival is the only application the agent can change.
+Jira is the main entry point for the planned multi-repository demo. Both paths share a ticket adapter and prompt builder. The next step is to support the three explicit targets before adding automatic discovery for **Not sure**. Today the festival is the only application the agent can change.
 
 ## How a GitHub issue becomes a pull request
 
