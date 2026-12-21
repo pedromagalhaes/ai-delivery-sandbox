@@ -7,8 +7,9 @@ A visitor can inspect the resulting code, checks, model cost and review history.
 
 ## What works today
 
-The sandbox runs two independent workflows. A successful Jira check ends
-before code generation. Only the GitHub Issues path can publish a change.
+The automatic Jira check ends before code generation. The owner can separately
+authorize [manual Jira delivery](jira-delivery.md) for a specific transition.
+The original GitHub Issues workflow continues to target the festival.
 
 ```mermaid
 flowchart TD
@@ -22,6 +23,14 @@ flowchart TD
     Approval -->|Fresh explicit target| Dry[Prepare prompt and pin target main]
     Dry --> Receipt[Record preparation receipt]
     Receipt --> Baseline[Check unchanged target with selected profile]
+
+    Manual[Owner dispatch with change ID] --> Access[Verify App access and target]
+    Access -->|Delivery enabled for this transition| Claim[Reserve approval on run-log]
+    Claim --> Recheck[Recheck Jira and target before model call]
+    Recheck --> Isolated[Agent in selected repository]
+    Isolated --> Policy[Target policy and isolated checks]
+    Policy -->|Eligible tree and fresh approval| TargetPR[New target PR for review]
+    TargetPR --> Log
 
     Issue[GitHub Issue] -->|ai-pilot| Intake[Collect ticket and pin festival revision]
     Intake --> Prompt[Prepare delivery prompt]
@@ -53,7 +62,9 @@ the separate path that already produces PRs.
 A library fix reaches the site after a maintainer releases a version and the
 site adopts it. Check the installed version when investigating a site issue.
 
-## Delivery decisions today
+## Festival delivery decisions
+
+For the stricter Jira publication rules see [manual delivery](jira-delivery.md#boundaries-and-results).
 
 The agent container has no repository credentials. It reaches the model
 through a proxy with a separate spending limit. The [gate](../scripts/gate.ts)
@@ -81,9 +92,9 @@ entry point for the planned demo.
 |---|---|---|
 | 1. Document the design | Complete | Describe the current workflows and planned routing. |
 | 2. Connect Jira intake | Dry run verified | Both sources use the same delivery ticket and prompt builder. Jira stops before code generation. |
-| 3. Support explicit targets | Implemented, awaiting Actions validation | Select the policy and check the pinned baseline of each explicit target. |
-| 4. Update the public site | Next | Validate historical and multi-repository records together. |
-| 5. Exercise NAU-4 | Planned | Obtain fresh approval and verify the homepage PR, checks and run record. |
+| 3. Support explicit targets | Site verified in Actions | Select the policy and check the pinned baseline of each explicit target. |
+| 4. Update the public site | Deployed | Validate historical and multi-repository records together. |
+| 5. Exercise NAU-4 | Manual workflow prepared, live run pending | Obtain fresh approval and verify the homepage PR, checks and run record. |
 | 6. Discover the target | Planned | Support AI-assisted repository selection for **Not sure**. |
 | 7. Update Jira | Planned | Distinguish starting work, opening a PR and merging it. |
 | 8. Exercise both libraries | Planned | Verify a ticket for each library, including distribution checks. |
@@ -94,13 +105,13 @@ and dependency upgrades remain separate maintainer actions.
 
 ## Proposed controls and open decisions
 
-- **Approval.** The [dry run](jira-intake.md) checks the latest transition and skips recorded rehearsals. Bind the dispatch to that revision and make duplicate prevention atomic before enabling paid runs.
+- **Approval.** The [dry run](jira-intake.md) checks the latest transition and skips recorded rehearsals. The manual workflow binds the ticket, transition and target to a single-use claim. Automatic paid dispatch remains out of scope.
 - **Routing.** The reader distinguishes an empty selection from **Not sure**.
   The proposal allows read-only inspection across repositories, then one
   writable target. Decide when to request clarification or report a mismatch.
 - **Policy.** Keep control scripts and target policies in the sandbox. Review
   allowed paths, commands and checks for each target before enabling writes.
-- **Reporting.** Agree which ticket metadata can appear publicly. Identify
+- **Reporting.** The manual path publishes the key and operational metadata. Identify
   tickets by source and key, and PRs by repository and number. Keep old
   sandbox records readable without copying Jira descriptions into the site.
 

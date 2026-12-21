@@ -1,0 +1,370 @@
+name: Jira target delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Explicit target repository
+        type: choice
+        options: [nau-web, nau-lib-ui, nau-lib-core]
+        required: true
+      mode:
+        description: Check App access or start a paid delivery
+        type: choice
+        options: [access, deliver]
+        default: access
+        required: true
+      issue_key:
+        description: Jira key for delivery
+        type: string
+      change_id:
+        description: Approved Jira transition ID for delivery
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jira-delivery-${{ inputs.issue_key || inputs.target }}
+  cancel-in-progress: false
+
+env:
+  AGENT_TARGET: ${{ inputs.target }}
+  AGENT_MODEL: claude-haiku-5-5
+  JIRA_KEY: ${{ inputs.issue_key }}
+  CHANGE_ID: ${{ inputs.change_id }}
+
+jobs:
+  access:
+    if: github.repository == 'pedromagalhaes/ai-delivery-sandbox' && github.ref == 'refs/heads/main' && github.actor == 'pedromagalhaes' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      repository: ${{ steps.pin.outputs.repository }}
+      sha: ${{ steps.pin.outputs.sha }}
+      checks: ${{ steps.pin.outputs.checks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: pipeline/.nvmrc
+          package-manager-cache: false
+      - id: pin
+        run: node pipeline/scripts/jira-delivery-cli.ts pin
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
+          owner: pedromagalhaes
+          repositories: |
+            ai-delivery-sandbox
+            ${{ inputs.target }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Verify the App installation and target protections
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+          REPO: ${{ steps.pin.outputs.repository }}
+        run: |
+          set -euo pipefail
+          test "$SLUG" = nau-delivery-agent
+          gh api installation/repositories | jq -e --arg target "$REPO" --arg sandbox "$GITHUB_REPOSITORY" \
+            '([.repositories[].full_name] | sort) == ([$sandbox, $target] | sort)'
+          gh api "repos/$REPO/branches/main" | jq -e '.protected == true'
+          gh api "repos/$GITHUB_REPOSITORY/branches/run-log" --silent
+          for level in R0 R1 R2 R3; do
+            gh api "repos/$REPO/labels/risk:$level" --silent
+          done
+      - name: Reserve the exact approval before spending
+        if: inputs.mode == 'deliver'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BASE_SHA: ${{ steps.pin.outputs.sha }}
+          JIRA_CLOUD_ID: ${{ vars.JIRA_CLOUD_ID }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+          DELIVERY_APPROVAL: ${{ vars.JIRA_DELIVERY_APPROVAL }}
+        run: node pipeline/scripts/jira-delivery-cli.ts claim
+
+  agent:
+    needs: access
+    if: inputs.mode == 'deliver' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      decision: ${{ steps.result.outputs.decision }}
+      metrics: ${{ steps.result.outputs.metrics }}
+      artifact: ${{ steps.patch.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ needs.access.outputs.repository }}
+          ref: ${{ needs.access.outputs.sha }}
+          path: work
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: pipeline/.nvmrc
+          package-manager-cache: false
+      - name: Prepare isolated workspace and pinned tools
+        env:
+          BASE_SHA: ${{ needs.access.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C work rev-parse HEAD)" = "$BASE_SHA"
+          mv work/.git "$RUNNER_TEMP/shadow.git"
+          printf '%s\n' node_modules/ dist/ .agent/ coverage/ playwright-report/ test-results/ >> "$RUNNER_TEMP/shadow.git/info/exclude"
+          npm install --silent --prefix "$RUNNER_TEMP/agent-cli" "@anthropic-ai/claude-code@2.1.352"
+          version="$(node -p "require('./pipeline/package.json').packageManager.split('@')[1].split('+')[0]")"
+          npm install --silent --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts "pnpm@$version"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$PWD/work:/work" --workdir /work --env HOME=/tmp/home --env CI=true \
+            --volume "$RUNNER_TEMP/pnpm:/opt/pnpm:ro" "node:$(cat pipeline/.nvmrc)-bookworm-slim" \
+            /opt/pnpm/node_modules/.bin/pnpm install --ignore-scripts --frozen-lockfile
+      - name: Recheck the approved revision and prepare the private prompt
+        env:
+          BASE_SHA: ${{ needs.access.outputs.sha }}
+          JIRA_CLOUD_ID: ${{ vars.JIRA_CLOUD_ID }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+          DELIVERY_APPROVAL: ${{ vars.JIRA_DELIVERY_APPROVAL }}
+        run: node pipeline/scripts/jira-delivery-cli.ts prepare
+      - name: Run the sealed agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AGENT_MAX_BUDGET_USD: '1'
+          AGENT_PROXY_MAX_USD: '1'
+          TRUSTED: ${{ github.workspace }}/pipeline
+          AGENT_CLI_DIR: ${{ runner.temp }}/agent-cli
+          PNPM_DIR: ${{ runner.temp }}/pnpm
+          PROMPT_FILE: ${{ runner.temp }}/prompt.md
+        run: bash pipeline/scripts/run-agent.sh work "$RUNNER_TEMP/agent-output"
+      - id: result
+        run: |
+          bash pipeline/scripts/collect-agent-output.sh work "$RUNNER_TEMP/shadow.git" "$RUNNER_TEMP/agent-output"
+          node pipeline/scripts/jira-delivery-cli.ts result
+      - id: patch
+        if: steps.result.outputs.decision == 'implement'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: target-patch
+          path: ${{ runner.temp }}/agent-output/changes.patch
+          retention-days: 1
+          if-no-files-found: error
+
+  gate:
+    needs: [access, agent]
+    if: needs.agent.outputs.decision == 'implement'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      level: ${{ steps.gate.outputs.level }}
+      tree: ${{ steps.gate.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ needs.access.outputs.repository }}
+          ref: ${{ needs.access.outputs.sha }}
+          path: work
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: pipeline/.nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.agent.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/patch
+      - id: gate
+        working-directory: work
+        env:
+          BASE_SHA: ${{ needs.access.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git apply --index --binary "$RUNNER_TEMP/patch/changes.patch"
+          node ../pipeline/scripts/gate-cli.ts ../pipeline/policy/policy.json "$RUNNER_TEMP/gate.json" "$AGENT_TARGET"
+          echo "level=$(jq -er .level "$RUNNER_TEMP/gate.json")" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: [access, agent, gate]
+    if: contains(fromJSON('["R0","R1","R2"]'), needs.gate.outputs.level)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: work
+    outputs:
+      lint: ${{ steps.lint.outcome }}
+      format: ${{ steps.format.outcome }}
+      typecheck: ${{ steps.typecheck.outcome }}
+      test: ${{ steps.test.outcome }}
+      build: ${{ steps.build.outcome }}
+      web: ${{ steps.web.outcome }}
+      dist: ${{ steps.dist.outcome }}
+      e2e: ${{ steps.e2e.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ needs.access.outputs.repository }}
+          ref: ${{ needs.access.outputs.sha }}
+          path: work
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.agent.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/patch
+      - name: Verify gated tree and restore baseline browser tests
+        env:
+          BASE_SHA: ${{ needs.access.outputs.sha }}
+          CHECKED_TREE: ${{ needs.gate.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git apply --index --binary "$RUNNER_TEMP/patch/changes.patch"
+          test "$(git write-tree)" = "$CHECKED_TREE"
+          if [[ "$AGENT_TARGET" == nau-web ]]; then
+            git restore --source="$BASE_SHA" --staged --worktree -- e2e playwright.config.ts
+          fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          package_json_file: pipeline/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: pipeline/.nvmrc
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - id: lint
+        run: pnpm lint
+      - id: format
+        run: pnpm format:check
+      - id: typecheck
+        run: pnpm type-check
+      - id: test
+        run: pnpm test
+      - id: build
+        if: contains(fromJSON(needs.access.outputs.checks), 'build')
+        run: pnpm build
+      - id: dist
+        if: contains(fromJSON(needs.access.outputs.checks), 'verify:dist')
+        run: pnpm verify:dist
+      - id: web
+        if: contains(fromJSON(needs.access.outputs.checks), 'build-only')
+        run: pnpm build-only
+      - if: contains(fromJSON(needs.access.outputs.checks), 'test:e2e')
+        run: pnpm exec playwright install --with-deps chromium
+      - id: e2e
+        if: contains(fromJSON(needs.access.outputs.checks), 'test:e2e')
+        run: pnpm test:e2e
+
+  publish:
+    needs: [access, agent, gate, checks]
+    if: >-
+      always() && !cancelled() && github.run_attempt == 1 &&
+      needs.access.result == 'success' && needs.agent.result == 'success' &&
+      (needs.gate.result == 'success' || (needs.gate.result == 'skipped' && needs.agent.outputs.decision != 'implement'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_SHA: ${{ needs.access.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: pipeline
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: pipeline/.nvmrc
+          package-manager-cache: false
+      - name: Assemble public metadata from trusted step outcomes
+        id: report
+        env:
+          LEVEL: ${{ needs.gate.outputs.level }}
+          METRICS: ${{ needs.agent.outputs.metrics }}
+          CHECKS_JOB: ${{ needs.checks.result }}
+          CHECKS: >-
+            {"lint":"${{ needs.checks.outputs.lint }}","format:check":"${{ needs.checks.outputs.format }}",
+            "type-check":"${{ needs.checks.outputs.typecheck }}","test":"${{ needs.checks.outputs.test }}",
+            "build":"${{ needs.checks.outputs.build }}","build-only":"${{ needs.checks.outputs.web }}",
+            "verify:dist":"${{ needs.checks.outputs.dist }}","test:e2e":"${{ needs.checks.outputs.e2e }}"}
+        run: node pipeline/scripts/jira-delivery-cli.ts report
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: startsWith(steps.report.outputs.outcome, 'pr')
+        with:
+          repository: ${{ needs.access.outputs.repository }}
+          ref: ${{ needs.access.outputs.sha }}
+          path: work
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: startsWith(steps.report.outputs.outcome, 'pr')
+        with:
+          artifact-ids: ${{ needs.agent.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/patch
+      - name: Check approval and main again before writing
+        if: startsWith(steps.report.outputs.outcome, 'pr')
+        env:
+          JIRA_CLOUD_ID: ${{ vars.JIRA_CLOUD_ID }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+          DELIVERY_APPROVAL: ${{ vars.JIRA_DELIVERY_APPROVAL }}
+        run: node pipeline/scripts/jira-delivery-cli.ts recheck
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
+          owner: pedromagalhaes
+          repositories: |
+            ai-delivery-sandbox
+            ${{ inputs.target }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Resolve verified App identity
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          test "$SLUG" = nau-delivery-agent
+          id="$(gh api "/users/${SLUG}%5Bbot%5D" --jq .id)"
+          echo "BOT_NAME=${SLUG}[bot]" >> "$GITHUB_ENV"
+          echo "BOT_EMAIL=${id}+${SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_ENV"
+      - name: Open a new target pull request
+        if: startsWith(steps.report.outputs.outcome, 'pr')
+        working-directory: work
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CHECKED_TREE: ${{ needs.gate.outputs.tree }}
+        run: bash ../pipeline/scripts/publish-jira.sh
+      - name: Append the public record in the sandbox
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: bash pipeline/scripts/append-run-log.sh "$RUNNER_TEMP/run.json"

@@ -15,7 +15,7 @@ echo "Patch: $(shadow diff --cached --numstat HEAD | wc -l | tr -d ' ') file(s)"
 
 # The result file is agent-written: only a small regular file is accepted, never a symlink.
 RESULT="$WORK/.agent/result.json"
-if [[ -f "$RESULT" && ! -L "$RESULT" && $(wc -c < "$RESULT") -le 102400 ]]; then
+if [[ ! -L "$WORK/.agent" && -f "$RESULT" && ! -L "$RESULT" && $(wc -c < "$RESULT") -le 102400 ]]; then
   cp "$RESULT" "$OUT/result.json"
 else
   echo "No usable result file"

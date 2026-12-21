@@ -110,10 +110,13 @@ the same rehearsal again. The lookup and upload are separate operations.
 
 This rehearsal checks the latest Jira state at read time. A dispatch contains
 only a key and mode, so it cannot identify the original transition on its own.
-Before starting a paid run, bind the dispatch to the approved revision,
-recheck it and claim the approval atomically. See the [roadmap](proposal.md#implementation-order).
+The separate [manual delivery workflow](jira-delivery.md) requires the exact
+change ID, checks the approval again and creates a single-use claim. Jira
+Automation continues to call only the read-only workflow.
 
 ## Check the selected repository
+
+The [site baseline run](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50826396445) passed for NAU-4. It did not trigger a paid delivery.
 
 For a prepared transition, intake resolves the public GitHub `main` ref under
 `pedromagalhaes` and reports the repository and commit SHA. A failed lookup

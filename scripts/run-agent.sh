@@ -8,6 +8,11 @@ WORK="$(cd "$1" && pwd)"
 OUT="$(mkdir -p "$2" && cd "$2" && pwd)"
 IMAGE="node:$(cat "$TRUSTED/.nvmrc")-bookworm-slim"
 NET="agent-net-$$"
+set --
+if [[ -n "${AGENT_TARGET:-}" ]]; then
+  [[ -s "$RUNNER_TEMP/agent-commands" ]] || exit 2
+  set -- --env AGENT_TARGET --volume "$RUNNER_TEMP/agent-commands:/opt/agent-commands:ro"
+fi
 # Repository variables pasted from elsewhere can carry a trailing newline.
 AGENT_MODEL="$(printf '%s' "$AGENT_MODEL" | tr -d '[:space:]')"
 export AGENT_MODEL
@@ -67,6 +72,7 @@ timeout --kill-after=30s "${AGENT_TIMEOUT:-15m}" docker run --rm --init --name a
   --env CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
   --env PATH=/opt/pnpm/node_modules/.bin:/usr/local/bin:/usr/bin:/bin \
   --env AGENT_MODEL --env AGENT_MAX_BUDGET_USD \
+  "$@" \
   "$IMAGE" bash /opt/agent-entrypoint.sh > "$OUT/agent-run.json" 2> "$OUT/agent.log"
 CODE=$?
 set -e
@@ -75,5 +81,8 @@ if [[ $CODE -eq 124 || $CODE -eq 137 ]]; then
 fi
 
 echo "Agent exited with $CODE"
+if [[ -n "${AGENT_TARGET:-}" ]]; then
+  exit "$CODE"
+fi
 jq '{subtype, num_turns, total_cost_usd, duration_ms}' "$OUT/agent-run.json" 2>/dev/null || tail -20 "$OUT/agent.log"
 exit 0
