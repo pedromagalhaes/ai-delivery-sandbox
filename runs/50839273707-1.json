@@ -1,0 +1,43 @@
+{
+  "source": "jira",
+  "ticket": "NAU-4",
+  "targetRepo": "nau-web",
+  "baseSha": "95d3d501d1c6ee28c2da2c680930449b064c1e3e",
+  "model": "claude-haiku-5-5",
+  "createdAt": "2026-12-21T15:57:13.026Z",
+  "runUrl": "https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50839273707",
+  "decision": "implement",
+  "turns": 15,
+  "costUsd": 0.00963026,
+  "durationMs": 39571,
+  "outcome": "pr",
+  "risk": "R1",
+  "checks": [
+    {
+      "name": "lint",
+      "passed": true
+    },
+    {
+      "name": "format:check",
+      "passed": true
+    },
+    {
+      "name": "type-check",
+      "passed": true
+    },
+    {
+      "name": "test",
+      "passed": true
+    },
+    {
+      "name": "build-only",
+      "passed": true
+    },
+    {
+      "name": "test:e2e",
+      "passed": true
+    }
+  ],
+  "prNumber": 4,
+  "prUrl": "https://github.com/pedromagalhaes/nau-web/pull/4"
+}
