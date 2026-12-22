@@ -110,3 +110,41 @@ it.each([true, false])(
     }
   },
 )
+
+it.each([
+  [200, 'invalid_usage'],
+  [400, 'invalid_request'],
+  [401, 'authentication'],
+  [403, 'permission_denied'],
+  [404, 'not_found'],
+  [408, 'timeout'],
+  [429, 'rate_limit_or_quota'],
+  [500, 'upstream_server'],
+  [302, 'upstream_http'],
+  [204, 'empty_response'],
+  [null, 'network'],
+] as const)('logs only safe diagnostics for upstream status %s', async (httpStatus, category) => {
+  const request = vi.fn<typeof fetch>(async () => {
+    if (httpStatus === null) throw new Error('private network details')
+    return new Response(httpStatus === 204 ? null : 'private response', {
+      status: httpStatus,
+      statusText: 'private status',
+      headers: { 'x-detail': 'private header' },
+    })
+  })
+  const log = vi.fn<(event: Record<string, unknown>) => void>()
+  const proxy = createCodexProxy({ apiKey: 'fixture', maxUsd: 1, maxRequests: 4, request, log })
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const url = 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port + '/v1/responses'
+    const post = () => fetch(url, { method: 'POST', body: JSON.stringify(body) })
+    const response = await post()
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: { message: 'Request refused by NAU' } })
+    expect((await post()).status).toBe(429)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(log.mock.calls).toEqual([[{ stopped: true, request: 1, httpStatus, category }]])
+  } finally {
+    proxy.close()
+  }
+})
