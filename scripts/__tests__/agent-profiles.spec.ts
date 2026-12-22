@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, readFileSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +9,24 @@ import { runTool } from '../workspace-tools.ts'
 import { codexResult } from '../codex-result.ts'
 
 const config = 'version: 1\nstack: vue\nprofile: web\n'
+it('starts Codex in a fresh home outside the checkout', () => {
+  const root = mkdtempSync(join(tmpdir(), 'nau-codex-'))
+  try {
+    const home = join(root, 'home')
+    const script = readFileSync(new URL('../codex-entrypoint.sh', import.meta.url), 'utf8')
+    const setup = script.match(/^[\s\S]*?^cd "\$HOME"$/m)?.[0]
+    expect.assert(setup)
+    const command = setup.replace('/tmp/nau-codex', '$HOME-cli') + '\npwd'
+    const result = execFileSync('bash', ['-c', command], {
+      env: { HOME: home },
+      encoding: 'utf8',
+    })
+    expect(result.trim()).toBe(home)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 it('preserves the default and only accepts reviewed agents', () => {
   expect(readConfig(config).agent).toEqual(agentProfile('claude-code'))
   expect(agentProfile().model).toBe('claude-haiku-5-5')

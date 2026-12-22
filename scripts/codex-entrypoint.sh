@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export CODEX_HOME=/tmp/nau-codex
-mkdir -p "$CODEX_HOME"
+mkdir -p "$HOME" "$CODEX_HOME"
 cd "$HOME"
 cp /opt/nau/codex.toml "$CODEX_HOME/config.toml"
 /opt/agent-cli/node_modules/.bin/codex exec --ephemeral --skip-git-repo-check \
