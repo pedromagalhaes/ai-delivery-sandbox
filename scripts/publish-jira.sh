@@ -13,7 +13,7 @@ record="$RUNNER_TEMP/run.json"
 level="$(jq -er .risk "$record")"
 [[ "$level" =~ ^R[012]$ ]]
 [[ "$(git rev-parse HEAD)" == "$BASE_SHA" ]]
-git apply --index --binary "$RUNNER_TEMP/patch/changes.patch"
+git apply --whitespace=nowarn --index --binary "$RUNNER_TEMP/patch/changes.patch" 2>/dev/null
 [[ "$(git write-tree)" == "$CHECKED_TREE" ]]
 [[ "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" == "$BASE_SHA" ]]
 [[ -z "$(git ls-remote --heads origin "refs/heads/$branch")" ]]
