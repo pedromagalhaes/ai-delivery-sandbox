@@ -70,6 +70,25 @@ The checks job runs generated code with network access. The workflow takes
 the E2E suite from the base revision. Separate PR checks and human review
 remain important. The agent cannot approve or merge its PR.
 
+## Review and release
+
+The three targets require a PR and CI. The owner can submit a change without
+self-approval. On a PR from another author, including the GitHub App, the
+**Owner approval** check requires a review from the repository owner on the
+current head commit. A new commit invalidates that decision. The owner is
+the only administrator and the merge rule permits administrators through
+PRs only. These target rules are separate from the sandbox's own rules.
+
+Jira approval authorizes a request. GitHub approval accepts an implementation.
+Neither publishes a package. A library release needs a version tag on a
+merged commit, passing distribution checks and an npm trusted publisher.
+The site adopts the published version through a dependency and lockfile PR.
+
+For example, a sortable run table spans three repositories. UI renders the
+headers, Core compares values and Web supplies run data and translations.
+Today this requires coordinated maintainer changes. The pipeline does not
+write to multiple repositories in one delivery.
+
 ## Implementation order
 
 The owner approved this sequence on 21 December 2026. Jira is the primary
@@ -87,6 +106,13 @@ entry point for the planned demo.
 | 8. Exercise both libraries | Planned | Verify a ticket for each library, including distribution checks. |
 
 Library releases and dependency upgrades remain separate maintainer actions.
+
+## Further experiments
+
+Compare elapsed time, cost and rework against manual delivery on similar
+tickets. Evaluate another coding agent and model provider behind the same
+isolation boundary. Continuous security monitoring, automatic remediation
+and response times remain production goals. The pilot has no such guarantee.
 
 ## Proposed controls and open decisions
 

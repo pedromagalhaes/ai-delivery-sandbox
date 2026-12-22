@@ -10,6 +10,9 @@ Use fictional tickets only. Dispatch inputs may be visible on GitHub.
 This workflow cannot start the agent, change Jira, create a PR or append to
 the public run log.
 
+The next step is a separate [owner-authorized delivery](jira-delivery.md).
+A successful baseline check does not authorize model spending.
+
 ## Verified demo
 
 On 21 December 2026, both checks for the fictional NAU-4 homepage request passed.

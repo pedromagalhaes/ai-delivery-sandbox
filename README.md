@@ -23,9 +23,9 @@ The [target profiles](policy/targets.json) cover `nau-web`, `nau-lib-ui` and `na
 4. **A deterministic gate** (plain code, no AI) reads the change and assigns a risk level from R0 (copy or design tokens only) to R3 (forbidden: workflows, config, dependencies, new external scripts, symlinks). R3 is blocked outright.
 5. **The target's checks run** on the change in a separate job, with the browser tests taken from the base revision.
 6. **A pull request opens in the target repository** for R0 and R1, or a draft for R2. Nothing opens for R3, failed checks, questions or out-of-scope requests.
-7. **A developer reviews and merges.** The agent cannot approve or merge, and branch protection requires checks and a review.
+7. **The repository owner reviews the proposal.** App-authored PRs need passing checks and the owner's approval on the latest commit. The agent cannot approve or merge.
 
-The first Jira ticket, NAU-4, changed the `nau-web` homepage headline in both languages for USD 0.01 with `claude-haiku-5-5`.
+The first Jira ticket, [NAU-4](https://github.com/pedromagalhaes/nau-web/pull/4), changed the `nau-web` homepage headline in both languages for USD 0.01 with `claude-haiku-5-5`.
 
 ## How the delivery jobs are separated
 
@@ -74,6 +74,6 @@ pnpm test
 | `AI_AGENT_APP_PRIVATE_KEY`, `ANTHROPIC_API_KEY` | Repository secrets |
 | Jira variables and secrets | See [Jira intake](docs/jira-intake.md) |
 | Risk labels in each target | `scripts/setup-labels.sh <owner/repo>`, restricted to the owner's NAU repositories |
-| Branch protection on `main`: PR checks and one review required, and the GitHub App never on the bypass list | Repository rules |
+| Target branch rules require CI and [owner approval](docs/proposal.md#review-and-release). Keep the App off all bypass lists. | Repository rules |
 
 [Jira intake](docs/jira-intake.md) runs without a model. [Manual Jira delivery](docs/jira-delivery.md) uses the App and model credentials with a separate approval.
