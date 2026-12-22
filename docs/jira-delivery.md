@@ -71,3 +71,11 @@ The site reads the public delivery record from `run-log/runs` using the Jira
 key, target, PR number and operational metadata. The title, description,
 criteria, free-text result and prompt stay out of the record. Infrastructure
 failures before publication may leave only the approval claim and Actions logs.
+
+## After a proposal opens
+
+The [target review rules](proposal.md#review-and-release) require owner
+approval of the App's latest commit. Check the acceptance criteria, risk
+classification, diff and CI results before approving. Merging a library
+change leaves the website on its pinned versions. Jira status write-back
+and automatic release coordination are outside this workflow.
