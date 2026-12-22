@@ -136,3 +136,15 @@ it.each([
   expect(shared.contentLinks).toBeUndefined()
   expect([shared.levels.R0.paths, shared.levels.R1.paths]).toEqual([[], []])
 })
+
+it('protects the profile declaration and detects removed JSX and TSX assertions', () => {
+  const policy = targetPolicy('nau-web', shared)
+  for (const path of ['nau.config.yml', 'src/components/nau.config.yml']) {
+    expect(evaluate(policy, [change(path)]).level).toBe('R3')
+  }
+  for (const path of ['src/components/Tag.test.tsx', 'src/components/Tag.spec.jsx']) {
+    expect(
+      evaluate(policy, [change(path, { deletedLines: ['expect(value).toBe(true)'] })]).level,
+    ).toBe('R2')
+  }
+})

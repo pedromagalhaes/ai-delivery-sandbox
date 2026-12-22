@@ -126,7 +126,7 @@ stops the run. Preview, duplicate and unassigned requests skip target checks.
 
 The **Check target baseline** job checks out the pipeline and the pinned
 target separately, without persisted credentials or Jira secrets. It loads
-the [target policy](../policy/targets.json), verifies a clean checkout and
+the [stack profile](stack-profiles.md), verifies a clean checkout and
 runs lint, formatting, type checks and unit tests with the frozen lockfile.
 
 | Target | Additional pnpm checks |

@@ -55,7 +55,7 @@ site adopts it. Check the installed version when investigating a site issue.
 The agent container has no repository credentials. It reaches the model
 through a proxy with a separate spending limit. The [gate](../scripts/gate.ts)
 classifies the patch using the [shared policy](../policy/policy.json) and the
-[target profile](../policy/targets.json).
+[stack profile](stack-profiles.md).
 
 | Result | Handling |
 |---|---|

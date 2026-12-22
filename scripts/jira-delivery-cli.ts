@@ -27,7 +27,6 @@ if (mode === 'pin') {
   const pinned = await resolveTarget(target)
   output('sha', pinned.sha)
   output('repository', plan.repository)
-  output('checks', JSON.stringify(plan.checks))
   console.log('Pinned target:', plan.repository, pinned.sha)
 } else if (mode === 'claim' || mode === 'prepare' || mode === 'recheck') {
   const key = required('JIRA_KEY')

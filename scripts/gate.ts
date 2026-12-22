@@ -37,7 +37,18 @@ export interface GateResult {
 }
 
 const ORDER: RiskLevel[] = ['R0', 'R1', 'R2', 'R3']
-const TEST_FILE = ['**/__tests__/**', '**/*.spec.ts', '**/*.test.ts', 'e2e/**']
+const TEST_FILE = [
+  '**/__tests__/**',
+  '**/*.spec.ts',
+  '**/*.test.ts',
+  '**/*.spec.tsx',
+  '**/*.test.tsx',
+  '**/*.spec.jsx',
+  '**/*.test.jsx',
+  '**/*.spec.js',
+  '**/*.test.js',
+  'e2e/**',
+]
 const ASSERTION = /\b(expect|assert)\s*[.(]/g
 
 export function globToRegExp(glob: string): RegExp {

@@ -4,6 +4,8 @@
 does not start a model. [Jira target delivery](../.github/workflows/jira-delivery.yml)
 is a separate owner dispatch on the sandbox main branch. Use fictional data only.
 
+Check the [stack profile](stack-profiles.md) against the target before dispatch. A missing or mismatched declaration blocks access and delivery before a claim.
+
 ## Prepare the App
 
 1. Open [installed GitHub Apps](https://github.com/settings/installations) and

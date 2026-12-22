@@ -1,3 +1,4 @@
+import { stackProfile } from './stack-profiles.ts'
 import targets from '../policy/targets.json' with { type: 'json' }
 import type { Policy } from './gate.ts'
 
@@ -13,16 +14,12 @@ export function targetPlan(name: string) {
   return {
     name,
     repository: 'pedromagalhaes/' + name,
-    checks: config.checks,
-    baseOnlyPaths: config.baseOnlyPaths,
-    agentCommands: config.checks
-      .filter((check) => check !== 'test:e2e')
-      .map((check) => 'pnpm ' + check),
+    ...stackProfile(config.stack, config.profile),
   }
 }
 
 export function targetPolicy(name: string, shared: Policy): Policy {
-  const config = targets[targetPlan(name).name]
+  const config = targetPlan(name)
   return {
     ...shared,
     contentLinks: undefined,
@@ -31,6 +28,8 @@ export function targetPolicy(name: string, shared: Policy): Policy {
       result: 'R3',
       paths: [
         ...shared.forbidden.paths,
+        'nau.config.yml',
+        '**/nau.config.yml',
         'src/fixtures/index.ts',
         '**/package.json',
         '**/.npmrc',

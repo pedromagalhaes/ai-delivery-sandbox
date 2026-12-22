@@ -13,7 +13,7 @@ This repository holds the delivery pipeline: workflows, scripts and risk policie
 | [Jira Cloud](docs/jira-intake.md) | Moving a request from **To Do** to **Ready for AI** starts a [read-only workflow](.github/workflows/jira-intake.yml). | For a fresh, approved transition with an explicit target, Actions prepares a prompt and checks the selected repository at a pinned commit. No agent runs and no PR opens. |
 | [Jira target delivery](docs/jira-delivery.md) | The owner manually checks App access or selects a freshly approved transition for delivery. | Access is the default. Delivery requires a separate approval variable. It can open a PR in one selected NAU repository. |
 
-The [target profiles](policy/targets.json) cover `nau-web`, `nau-lib-ui` and `nau-lib-core`. Automatic discovery for **Not sure** is planned.
+Each target declares its [stack profile](docs/stack-profiles.md) in `nau.config.yml`. The [registry](policy/targets.json) approves Vue for the three current targets. React profiles use the same Node.js and pnpm runner and are covered by fixtures. Automatic discovery for **Not sure** is planned.
 
 ## How a Jira request becomes a pull request
 
@@ -35,7 +35,7 @@ The pipeline treats generated code as untrusted. The agent container and checks 
 |---|---|---|---|
 | Access | No | Short-lived GitHub App token | Checks the App installation, the target's main revision and the single-use approval |
 | Agent | Yes | None | Runs Claude Code in a container on an internal network. Output: a patch and a result file |
-| Gate | No | Read only | Applies the patch to a clean checkout and runs [scripts/gate.ts](scripts/gate.ts) with the [shared policy](policy/policy.json) and the [target profile](policy/targets.json) |
+| Gate | No | Read only | Applies the patch to a clean checkout and runs [scripts/gate.ts](scripts/gate.ts) with the [shared policy](policy/policy.json) and the [stack profile](docs/stack-profiles.md) |
 | Checks | Yes | None | The target's own checks |
 | Publish | No | GitHub App | Rechecks the approval, pushes a new branch, opens the PR and records the run |
 
