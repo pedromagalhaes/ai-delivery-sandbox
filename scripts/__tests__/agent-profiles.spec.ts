@@ -1,0 +1,97 @@
+import { expect, it } from 'vitest'
+import { mkdtempSync, rmSync, readFileSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { agentProfile } from '../agent-profiles.ts'
+import { readConfig } from '../stack-profiles.ts'
+import { runTool } from '../workspace-tools.ts'
+import { codexResult } from '../codex-result.ts'
+
+const config = 'version: 1\nstack: vue\nprofile: web\n'
+it('preserves the default and only accepts reviewed agents', () => {
+  expect(readConfig(config).agent).toEqual(agentProfile('claude-code'))
+  expect(agentProfile().model).toBe('claude-haiku-5-5')
+  expect(readConfig(config + 'agent: codex').agent).toMatchObject({
+    name: 'codex',
+    model: 'gpt-5.3-codex',
+    provider: 'openai',
+  })
+  expect(() => agentProfile('__proto__')).toThrow('Unsupported agent')
+  expect(() => readConfig(config + 'agent: arbitrary')).toThrow('Unsupported agent')
+  expect(() => readConfig(config + 'agent: codex\nmodel: other')).toThrow('Invalid nau.config.yml')
+})
+
+it('allows project text edits and denies indirect paths, protected files and shell syntax', () => {
+  const root = mkdtempSync(join(tmpdir(), 'nau-work-'))
+  try {
+    const call = (name: string, args: Record<string, string>) =>
+      runTool(root, ['pnpm test'], name, args)
+    expect(call('write', { path: 'src/demo.ts', content: 'demo' })).toBe('Written')
+    expect(call('read', { path: 'src/demo.ts' })).toBe('demo')
+    expect(call('list', { path: '.' })).toBe('src')
+    symlinkSync(root, join(root, 'src', 'link'))
+    for (const path of [
+      'src/link/demo',
+      '../demo',
+      '/demo',
+      'src/.git/config',
+      'node_modules/a',
+      'src/../b',
+      'package.json',
+      'src/package.json',
+      'nau.config.yml',
+    ]) {
+      expect(() => call('write', { path, content: 'test' })).toThrow(/Invalid|Protected/)
+    }
+    for (const command of [
+      'pnpm other',
+      'pnpm test && echo text',
+      'pnpm test\n',
+      'node script.js',
+    ]) {
+      expect(() => call('check', { command })).toThrow('Unapproved')
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('takes metrics only from the isolated proxy and runner', () => {
+  const result = JSON.stringify({
+    decision: 'implement',
+    summary: 'private',
+    acceptance_criteria: [],
+    changes: [],
+    questions: [],
+    notes: [],
+    not_verified: [],
+  })
+  const log = JSON.stringify({ model: 'gpt-5.3-codex', request: 1, spentUsd: 0.02 })
+  expect(codexResult(result, log, '123')).toEqual({
+    decision: 'implement',
+    turns: null,
+    costUsd: 0.02,
+    durationMs: 123,
+  })
+  expect(() => codexResult('{}', log, '123')).toThrow('Invalid Codex')
+  expect(() => codexResult(result, '{"listening":8080}', '123')).toThrow('Missing proxy')
+  expect(() => codexResult(result, log + '\n{"stopped":true}', '123')).toThrow('Invalid proxy')
+  expect(() => codexResult(result, log, 'NaN')).toThrow('Invalid duration')
+})
+
+it('keeps the proxy key outside the sealed agent for both profiles', () => {
+  const runner = readFileSync('scripts/run-agent.sh', 'utf8')
+  const sealed = runner.slice(runner.indexOf('timeout --kill-after'))
+  expect(sealed).toContain('--network "$NET"')
+  expect(sealed).toContain('--cap-drop ALL --security-opt no-new-privileges')
+  expect(sealed).not.toMatch(/OPENAI_API_KEY|KEY_NAME|ANTHROPIC_API_KEY/)
+  expect(runner).toContain('network create --internal')
+  const workflow = readFileSync('.github/workflows/jira-delivery.yml', 'utf8')
+  expect(workflow.indexOf('CONFIGURED:')).toBeGreaterThan(0)
+  expect(workflow.indexOf('CONFIGURED:')).toBeLessThan(workflow.indexOf('id: claim'))
+  expect(workflow).toContain("needs.access.outputs.agent == 'codex' && secrets.OPENAI_API_KEY")
+  const config = readFileSync('scripts/codex.toml', 'utf8')
+  expect(config).toContain('shell_tool = false')
+  expect(config).toContain('web_search = "disabled"')
+  expect(config).toContain('http://model-proxy:8080/v1')
+})

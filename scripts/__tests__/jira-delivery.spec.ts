@@ -159,3 +159,14 @@ it('limits each installation token to its operation', () => {
     [...workflow.matchAll(/GH_TOKEN: .*steps\.(\w+)\.outputs/g)].map((match) => match[1]),
   ).toEqual(['app', 'claim', 'log', 'target', 'log'])
 })
+
+it('requires a separate Codex authorization for the same single-use claim', () => {
+  const approve = (value: string, agent: string) =>
+    authorize(ticket, change, 'reviewer', 'nau-web', '123', value, now, agent)
+  expect(() => approve(enabled, 'codex')).toThrow('approval mismatch')
+  expect(() => approve(enabled + ':codex', 'claude-code')).toThrow('approval mismatch')
+  const delivery = approve(enabled + ':codex', 'codex')
+  expect(delivery.claim).toBe(claim)
+  expect(delivery.prompt).toContain('nau list')
+  expect(delivery.prompt).not.toContain('.agent/result.json')
+})

@@ -1,0 +1,73 @@
+# Agent profiles
+
+The [registry](../scripts/agent-profiles.ts) binds each agent to its CLI,
+model and provider. Agent choice is independent of the [stack](stack-profiles.md).
+
+| Profile | CLI | Model | Proxy operation |
+| --- | --- | --- | --- |
+| `claude-code` (default) | Claude Code 2.1.352 | `claude-haiku-5-5` | Anthropic messages and token counts |
+| `codex` (opt-in) | Codex CLI 0.179.0 | `gpt-5.3-codex` | OpenAI Responses |
+
+## Select one agent
+
+In **Jira target delivery**, choose **project** to respect the pinned
+`nau.config.yml`. Omitting `agent` selects Claude Code. The owner can override
+the choice for one run with **codex** or **claude-code**. Start in **access**
+mode. It checks the target, profile and GitHub App without contacting Jira
+or either model provider. A project can request Codex with this example.
+
+```yaml
+version: 1
+stack: vue
+profile: web
+agent: codex
+```
+
+The target cannot supply a model, endpoint, credential, tool list or budget.
+Changes to the declaration are R3. Keep the target's configuration test in
+sync if the maintainer changes its declared default.
+
+## Paid runs
+
+Follow the [delivery runbook](jira-delivery.md). The sandbox requires the
+corresponding Actions secret and a fresh approval for one fictional ticket.
+
+| Selected agent | Sandbox secret name | Example approval format |
+| --- | --- | --- |
+| Claude Code | `ANTHROPIC_API_KEY` | `NAU-4:<id>:nau-web` |
+| Codex | `OPENAI_API_KEY` | `NAU-4:<id>:nau-web:codex` |
+
+A missing OpenAI secret stops Codex before the claim. An existing Claude
+approval cannot authorize Codex. Both profiles spend the same single-use
+claim for a given Jira transition. There is no automatic provider fallback.
+The chosen provider receives the prompt and relevant public code excerpts.
+
+## Enforcement and verification
+
+Both agents use the internal Docker network, a disposable workspace without
+Git history, a 15-minute timeout, CPU and memory limits and a separate
+provider proxy. The agent has no real API key, Jira credentials or GitHub
+token. The same patch preflight, independent gate, baseline tests and
+human PR review apply. Test scripts still execute project code.
+
+Codex runs [non-interactively](https://learn.chatgpt.com/docs/non-interactive-mode)
+outside the checkout with ephemeral state, a read-only native sandbox, shell
+tools disabled and a [fixed configuration](../scripts/codex.toml).
+A local stdio server offers list, read, write and check. It confines writes
+to src and e2e. It rejects hidden paths, symlinks and commands outside
+the approved pnpm list. The proxy sends only local function definitions.
+The runner validates the final JSON and reports only decision and numeric
+metrics. Codex turn count remains null.
+
+The workflow sets USD 1 and 400 requests per run. Claude Code has its own
+budget flag. The Codex proxy serializes requests, estimates input from bytes,
+bounds output and accounts for cached input and output using the
+[model rates](https://developers.openai.com/api/docs/models/gpt-5.3-codex).
+It stops on missing final usage or upstream failure. Review the prices on
+model changes. Estimates cannot guarantee the provider invoice or refund
+an in-flight request. Set provider-level limits separately.
+
+Run `pnpm test` for offline policy, accounting and tool tests. Local Docker
+verification used the actual Codex CLI with simulated Responses events.
+A paid provider run and live GitHub dispatch remain separate validation steps.
+Deploy the site's snapshot allowlist before producing the first Codex record.

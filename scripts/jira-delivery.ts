@@ -1,3 +1,4 @@
+import { approvalValue } from './agent-profiles.ts'
 import { approvalMarker } from './jira-dry-run.ts'
 import { deliveryTicket, type JiraIssue } from './delivery-ticket.ts'
 import type { latestJiraChange } from './jira.ts'
@@ -15,18 +16,19 @@ export function authorize(
   changeId: string,
   enabled: string,
   now = Date.now(),
+  agent = 'claude-code',
 ) {
   approvalMarker(ticket, change, approver, now)
   const plan = targetPlan(target)
   if (
     change.id !== changeId ||
     ticket.requestedTarget !== plan.name ||
-    enabled !== [ticket.key, changeId, target].join(':')
+    enabled !== approvalValue(ticket.key, changeId, target, agent)
   )
     throw new Error('Delivery approval mismatch')
   return {
     plan,
-    prompt: buildPrompt(deliveryTicket(ticket)),
+    prompt: buildPrompt(deliveryTicket(ticket), agent),
     claim: 'approvals/' + ticket.key + '-' + change.id + '.json',
   }
 }

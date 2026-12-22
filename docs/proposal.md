@@ -111,8 +111,8 @@ Library releases and dependency upgrades remain separate maintainer actions.
 ## Further experiments
 
 Compare elapsed time, cost and rework against manual delivery on similar
-tickets. Evaluate another coding agent and model provider behind the same
-isolation boundary. Continuous security monitoring, automatic remediation
+tickets. Compare the [Claude Code and Codex profiles](agent-profiles.md)
+using separate approved attempts. Continuous security monitoring, automatic remediation
 and response times remain production goals. The pilot has no such guarantee.
 
 ## Proposed controls and open decisions

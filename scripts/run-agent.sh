@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the model proxy and runs the agent in a container that can reach only that proxy.
-# Usage: run-agent.sh <work-dir> <out-dir>; needs ANTHROPIC_API_KEY, AGENT_MODEL, AGENT_MAX_BUDGET_USD, TRUSTED,
+# Usage: run-agent.sh <work-dir> <out-dir>; needs the selected provider key, AGENT_MODEL, AGENT_MAX_BUDGET_USD, TRUSTED,
 # AGENT_CLI_DIR, PNPM_DIR, PROMPT_FILE and AGENT_TARGET with its command list in $RUNNER_TEMP/agent-commands.
 set -euo pipefail
 
@@ -26,17 +26,41 @@ docker pull --quiet "$IMAGE" >/dev/null
 # An internal network has no route out; only the proxy is also on the default bridge.
 docker network create --internal "$NET" >/dev/null
 
-# The CLI stops itself at its budget; the proxy is the hard stop, with room for one more request.
+case "${AGENT_PROFILE:-claude-code}" in
+  claude-code)
+    PROXY_CLI=model-proxy-cli.ts
+    KEY_NAME=ANTHROPIC_API_KEY
+    ENTRY=/opt/nau/agent-entrypoint.sh
+    OPTIONS=(
+      --volume "$TRUSTED/scripts/agent-entrypoint.sh:$ENTRY:ro"
+      --env ANTHROPIC_BASE_URL=http://model-proxy:8080
+      --env ANTHROPIC_API_KEY=placeholder-the-proxy-adds-the-real-key
+      --env ANTHROPIC_SMALL_FAST_MODEL="$AGENT_MODEL"
+      --env ANTHROPIC_DEFAULT_HAIKU_MODEL="$AGENT_MODEL"
+      --env CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+    )
+    ;;
+  codex)
+    PROXY_CLI=codex-proxy-cli.ts
+    KEY_NAME=OPENAI_API_KEY
+    ENTRY=/opt/nau/codex-entrypoint.sh
+    OPTIONS=(--env CODEX_DISABLE_UPDATE_CHECK=1)
+    for file in codex-entrypoint.sh codex.toml codex-tools.ts workspace-tools.ts result-schema.json; do
+      OPTIONS+=(--volume "$TRUSTED/scripts/$file:/opt/nau/$file:ro")
+    done
+    ;;
+  *) exit 2 ;;
+esac
 PROXY_MAX_USD="${AGENT_PROXY_MAX_USD:-$(awk -v b="$AGENT_MAX_BUDGET_USD" 'BEGIN { print b * 1.5 }')}"
 
 docker run --detach --name model-proxy --network bridge \
-  --env ANTHROPIC_API_KEY \
+  --env "$KEY_NAME" \
   --env ALLOWED_MODELS="$AGENT_MODEL" \
   --env MAX_REQUESTS="${AGENT_MAX_REQUESTS:-400}" \
   --env MAX_USD="$PROXY_MAX_USD" \
   --volume "$TRUSTED/scripts:/proxy:ro" \
   --user node --read-only --cap-drop ALL --security-opt no-new-privileges \
-  "$IMAGE" node /proxy/model-proxy-cli.ts >/dev/null
+  "$IMAGE" node "/proxy/$PROXY_CLI" >/dev/null
 docker network connect --alias model-proxy "$NET" model-proxy
 
 for _ in $(seq 1 30); do
@@ -48,6 +72,8 @@ done
 docker logs --follow model-proxy 2>&1 | sed -u 's/^/proxy: /' &
 FOLLOW=$!
 
+docker logs model-proxy 2>&1 | grep -q '"listening"' || exit 2
+STARTED="$(node -p 'Date.now()')"
 set +e
 timeout --kill-after=30s "${AGENT_TIMEOUT:-15m}" docker run --rm --init --name agent --network "$NET" \
   --user "$(id -u):$(id -g)" \
@@ -57,21 +83,17 @@ timeout --kill-after=30s "${AGENT_TIMEOUT:-15m}" docker run --rm --init --name a
   --volume "$AGENT_CLI_DIR:/opt/agent-cli:ro" \
   --volume "$PNPM_DIR:/opt/pnpm:ro" \
   --volume "$PROMPT_FILE:/opt/prompt.md:ro" \
-  --volume "$TRUSTED/scripts/agent-entrypoint.sh:/opt/agent-entrypoint.sh:ro" \
   --env HOME=/tmp/home --env CI=true \
   --env pnpm_config_verify_deps_before_run=false \
-  --env ANTHROPIC_BASE_URL=http://model-proxy:8080 \
-  --env ANTHROPIC_API_KEY=placeholder-the-proxy-adds-the-real-key \
-  --env ANTHROPIC_SMALL_FAST_MODEL="$AGENT_MODEL" \
-  --env ANTHROPIC_DEFAULT_HAIKU_MODEL="$AGENT_MODEL" \
+  "${OPTIONS[@]}" \
   --env DISABLE_TELEMETRY=1 --env DISABLE_ERROR_REPORTING=1 --env DISABLE_AUTOUPDATER=1 \
-  --env CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
   --env PATH=/opt/pnpm/node_modules/.bin:/usr/local/bin:/usr/bin:/bin \
   --env AGENT_MODEL --env AGENT_MAX_BUDGET_USD \
   --env AGENT_TARGET --volume "$RUNNER_TEMP/agent-commands:/opt/agent-commands:ro" \
-  "$IMAGE" bash /opt/agent-entrypoint.sh > "$OUT/agent-run.json" 2> "$OUT/agent.log"
+  "$IMAGE" bash "$ENTRY" > "$OUT/agent-run.json" 2> "$OUT/agent.log"
 CODE=$?
 set -e
+echo "$(( $(node -p 'Date.now()') - STARTED ))" > "$OUT/duration-ms"
 if [[ $CODE -eq 124 || $CODE -eq 137 ]]; then
   echo "Agent stopped after ${AGENT_TIMEOUT:-15m}" | tee -a "$OUT/agent.log"
 fi

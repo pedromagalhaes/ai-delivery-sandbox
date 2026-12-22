@@ -15,6 +15,8 @@ This repository holds the delivery pipeline: workflows, scripts and risk policie
 
 Each target declares its [stack profile](docs/stack-profiles.md) in `nau.config.yml`. The [registry](policy/targets.json) approves Vue for the three current targets. React profiles use the same Node.js and pnpm runner and are covered by fixtures. Automatic discovery for **Not sure** is planned.
 
+The [agent profiles](docs/agent-profiles.md) keep Claude Code as the default. Codex is an opt-in alternative with a separate provider proxy and approval.
+
 ## How a Jira request becomes a pull request
 
 1. A requester describes a fictional change in the Jira form and picks a repository.
@@ -34,12 +36,12 @@ The pipeline treats generated code as untrusted. The agent container and checks 
 | Job | Runs agent code | Credentials | What it does |
 |---|---|---|---|
 | Access | No | Short-lived GitHub App token | Checks the App installation, the target's main revision and the single-use approval |
-| Agent | Yes | None | Runs Claude Code in a container on an internal network. Output: a patch and a result file |
+| Agent | Yes | None | Runs the selected agent on an internal network and collects the patch and structured decision |
 | Gate | No | Read only | Applies the patch to a clean checkout and runs [scripts/gate.ts](scripts/gate.ts) with the [shared policy](policy/policy.json) and the [stack profile](docs/stack-profiles.md) |
 | Checks | Yes | None | The target's own checks |
 | Publish | No | GitHub App | Rechecks the approval, pushes a new branch, opens the PR and records the run |
 
-Spending has three independent limits: a budget per run in the agent, a hard cap per run in the proxy (counted from real token usage, request by request), and a monthly cap on the API account.
+The proxy meters model usage against a per-run budget. Claude Code also has a CLI budget. Configure account limits separately. An in-flight request can exceed the estimate.
 
 ### Known limits
 
@@ -48,7 +50,7 @@ Spending has three independent limits: a budget per run in the agent, a hard cap
 - **The checks job runs agent code**, which could tamper with later steps of that job. The gate and the separate required PR checks limit the damage, but those green ticks are not proof on their own.
 - Ticket text can contain malicious instructions. Isolation, policy checks and human review reduce this risk.
 - **Not built yet:** target discovery, Jira status updates, a preview link for each PR and before/after screenshots.
-- **One agent, one model.** There is no comparison with other agents or models yet.
+- **One agent per attempt.** Codex has offline coverage. A live provider comparison remains planned.
 
 ## History
 
@@ -72,7 +74,7 @@ pnpm test
 |---|---|
 | GitHub App with Contents and Pull requests (read and write), installed on this repository and the approved targets | GitHub settings |
 | `AI_AGENT_APP_CLIENT_ID`, `AI_AGENT_APP_SLUG` | Repository variables |
-| `AI_AGENT_APP_PRIVATE_KEY`, `ANTHROPIC_API_KEY` | Repository secrets |
+| `AI_AGENT_APP_PRIVATE_KEY`, `ANTHROPIC_API_KEY` and optionally `OPENAI_API_KEY` for Codex | Repository secrets |
 | Jira variables and secrets | See [Jira intake](docs/jira-intake.md) |
 | Risk labels in each target | `scripts/setup-labels.sh <owner/repo>`, restricted to the owner's NAU repositories |
 | Target branch rules require CI and [owner approval](docs/proposal.md#review-and-release). Keep the App off all bypass lists. | Repository rules |

@@ -1,3 +1,5 @@
+import { codexResult } from './codex-result.ts'
+import { agentProfile } from './agent-profiles.ts'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { authorize, claimOnce, deliveryReport, publicResult, sandbox } from './jira-delivery.ts'
 import { readJiraIssue, latestJiraChange } from './jira.ts'
@@ -43,6 +45,8 @@ if (mode === 'pin') {
     target,
     required('CHANGE_ID'),
     required('DELIVERY_APPROVAL'),
+    Date.now(),
+    agentProfile(required('AGENT_PROFILE')).name,
   )
   const sha = required('BASE_SHA')
   if ((await resolveTarget(target)).sha !== sha) throw new Error('Target main moved')
@@ -53,7 +57,10 @@ if (mode === 'pin') {
   }
 } else if (mode === 'result') {
   const read = (name: string) => readFileSync(temp + '/agent-output/' + name, 'utf8')
-  const metadata = publicResult(read('result.json'), read('agent-run.json'))
+  const metadata =
+    agentProfile(required('AGENT_PROFILE')).name === 'codex'
+      ? codexResult(read('agent-run.json'), read('proxy-log.jsonl'), read('duration-ms'))
+      : publicResult(read('result.json'), read('agent-run.json'))
   output('decision', metadata.decision)
   output('metrics', JSON.stringify(metadata))
 } else if (mode === 'report') {
@@ -72,7 +79,7 @@ if (mode === 'pin') {
     ticket,
     targetRepo: target,
     baseSha: required('BASE_SHA'),
-    model: required('AGENT_MODEL'),
+    model: agentProfile(required('AGENT_PROFILE')).model,
     createdAt: new Date().toISOString(),
     runUrl,
     ...metadata,
