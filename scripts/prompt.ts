@@ -5,7 +5,7 @@ export const RESULT_PATH = '.agent/result.json'
 
 export function buildPrompt(ticket: DeliveryTicket): string {
   const target = targetPlan(ticket.requestedTarget ?? '')
-  const scope = `Work only in ${target.repository}. If another repository owns the fix, return out_of_scope and explain where it belongs. Run each of these checks separately: ${target.agentCommands.join(', ')}.`
+  const scope = `Work only in ${target.repository}. Use the approved ${target.stack} / ${target.profile} profile. Never edit nau.config.yml. If another repository owns the fix, return out_of_scope and explain where it belongs. Run each of these checks separately: ${target.agentCommands.join(', ')}.`
   return `You are the coding agent of an automated delivery pipeline for this repository.
 
 Read AGENTS.md first and follow it. It lists commands, conventions, forbidden paths and the definition of done.

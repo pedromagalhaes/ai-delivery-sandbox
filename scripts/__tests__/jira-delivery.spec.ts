@@ -127,7 +127,7 @@ it('keeps App access separate from model execution and patch checks', () => {
   expect(checks).toContain('git write-tree')
   expect(checks).toContain('git restore --source=')
   expect(workflow.match(/artifact-ids:/g)).toHaveLength(3)
-  expect(workflow.match(/persist-credentials: false/g)).toHaveLength(9)
+  expect(workflow.match(/persist-credentials: false/g)).toHaveLength(10)
   const publisher = readFileSync(new URL('../publish-jira.sh', import.meta.url), 'utf8')
   expect(publisher).not.toMatch(/--force|gh issue|gh pr merge/)
   expect(publisher).toContain('CHECKED_TREE')

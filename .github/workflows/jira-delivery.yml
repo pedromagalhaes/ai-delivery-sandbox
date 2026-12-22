@@ -46,7 +46,8 @@ jobs:
     outputs:
       repository: ${{ steps.pin.outputs.repository }}
       sha: ${{ steps.pin.outputs.sha }}
-      checks: ${{ steps.pin.outputs.checks }}
+      checks: ${{ steps.profile.outputs.checks }}
+      baseline: ${{ steps.profile.outputs.baseline }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -64,6 +65,17 @@ jobs:
           exit 1
       - id: pin
         run: node pipeline/scripts/jira-delivery-cli.ts pin
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ steps.pin.outputs.repository }}
+          ref: ${{ steps.pin.outputs.sha }}
+          path: profile-input
+          persist-credentials: false
+      - name: Validate the approved stack before requesting App access
+        id: profile
+        env:
+          BASE_SHA: ${{ steps.pin.outputs.sha }}
+        run: node pipeline/scripts/profile-cli.ts "$AGENT_TARGET" profile-input "$BASE_SHA"
       - id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
         with:
@@ -274,14 +286,17 @@ jobs:
       - name: Verify gated tree and restore baseline browser tests
         env:
           BASE_SHA: ${{ needs.access.outputs.sha }}
+          BASELINE: ${{ needs.access.outputs.baseline }}
           CHECKED_TREE: ${{ needs.gate.outputs.tree }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
           git apply --whitespace=nowarn --index --binary "$RUNNER_TEMP/patch/changes.patch" 2>/dev/null
           test "$(git write-tree)" = "$CHECKED_TREE"
-          if [[ "$AGENT_TARGET" == nau-web ]]; then
-            git restore --source="$BASE_SHA" --staged --worktree -- e2e playwright.config.ts
+          paths="$(jq -er 'if type == "array" then join("\n") else error("Invalid baseline") end' <<< "$BASELINE")"
+          if [[ -n "$paths" ]]; then
+            mapfile -t files <<< "$paths"
+            git restore --source="$BASE_SHA" --staged --worktree -- "${files[@]}"
           fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:

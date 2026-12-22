@@ -32,7 +32,7 @@ jobs:
       repository: ${{ steps.intake.outputs.repository }}
       target: ${{ steps.intake.outputs.target }}
       sha: ${{ steps.intake.outputs.sha }}
-      checks: ${{ steps.intake.outputs.checks }}
+      checks: ${{ steps.profile.outputs.checks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +51,20 @@ jobs:
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
           GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.intake.outputs.marker != ''
+        with:
+          repository: ${{ steps.intake.outputs.repository }}
+          ref: ${{ steps.intake.outputs.sha }}
+          path: profile-input
+          persist-credentials: false
+      - name: Validate the approved stack before recording the dry run
+        id: profile
+        if: steps.intake.outputs.marker != ''
+        env:
+          AGENT_TARGET: ${{ steps.intake.outputs.target }}
+          BASE_SHA: ${{ steps.intake.outputs.sha }}
+        run: node scripts/profile-cli.ts "$AGENT_TARGET" profile-input "$BASE_SHA"
       - name: Write a content-free receipt
         if: steps.intake.outputs.marker != ''
         run: echo prepared > "$RUNNER_TEMP/jira-receipt.txt"
