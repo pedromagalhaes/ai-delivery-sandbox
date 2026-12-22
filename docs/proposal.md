@@ -72,12 +72,13 @@ remain important. The agent cannot approve or merge its PR.
 
 ## Review and release
 
-The three targets require a PR and CI. The owner can submit a change without
+The sandbox and its three targets require a PR and CI. The owner can submit a change without
 self-approval. On a PR from another author, including the GitHub App, the
 **Owner approval** check requires a review from the repository owner on the
 current head commit. A new commit invalidates that decision. The owner is
 the only administrator and the merge rule permits administrators through
-PRs only. These target rules are separate from the sandbox's own rules.
+PRs only. Each repository enforces this policy through its own rulesets
+and [owner review workflow](../.github/workflows/owner-review.yml).
 
 Jira approval authorizes a request. GitHub approval accepts an implementation.
 Neither publishes a package. A library release needs a version tag on a
