@@ -19,7 +19,8 @@ stack: react
 profile: web
 ```
 
-Version 1 accepts a flat YAML subset with these three unquoted fields,
+Version 1 accepts a flat YAML subset with these three required unquoted fields,
+an optional [agent](agent-profiles.md) field,
 blank lines and comments, up to 1024 bytes. Unknown keys, duplicates, nested
 data, custom commands, risk overrides and unsupported versions stop validation.
 Stack options are `vue` and `react`. Both use the same Node.js and pnpm runner.

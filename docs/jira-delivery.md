@@ -41,11 +41,13 @@ checks. The following steps are only for an explicitly approved paid run.
 1. Review the request and its target. The configured Jira approver makes a
    fresh **To Do** to **Ready for AI** transition. Check the baseline job.
    Read the numeric change ID from the receipt `jira-dry-run-NAU-4-<id>`.
-2. Set `JIRA_DELIVERY_APPROVAL` to `NAU-4:<id>:nau-web` with that exact ID.
+2. Select the [agent profile](agent-profiles.md). Set `JIRA_DELIVERY_APPROVAL`
+   to `NAU-4:<id>:nau-web` for Claude Code or `NAU-4:<id>:nau-web:codex`
+   for Codex with that exact ID.
    Dispatch **deliver** with the same key, ID and target. Confirm `public_demo`
    only for fictional requests whose changes may be disclosed publicly.
-   The workflow checks this before reserving the approval. The CLI and proxy
-   are configured for Haiku with a USD 1 budget each for the same run.
+   The workflow checks this before reserving the approval. The proxy uses a
+   USD 1 budget per run. Claude Code also applies its own CLI limit.
    Metering can lag an in-flight request.
 3. The workflow checks the latest status transition, actor and unchanged
    timestamp. It creates `approvals/<key>-<id>.json` on the sandbox run-log

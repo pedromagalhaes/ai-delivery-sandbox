@@ -1,3 +1,4 @@
+import { agentProfile } from './agent-profiles.ts'
 import profiles from '../policy/stack-profiles.json' with { type: 'json' }
 
 export function stackProfile(stack: string, profile: string) {
@@ -30,10 +31,13 @@ export function readConfig(source: string) {
   if (source.length > 1024) throw new Error('Oversized nau.config.yml')
   for (const line of source.split(/\r?\n/)) {
     if (/^ *(#.*)?$/.test(line)) continue
-    const entry = /^(version|stack|profile): +([a-z0-9-]+) *(?: +#.*)?$/.exec(line)
+    const entry = /^(version|stack|profile|agent): +([a-z0-9-]+) *(?: +#.*)?$/.exec(line)
     if (!entry || values.has(entry[1]!)) throw new Error('Invalid nau.config.yml')
     values.set(entry[1]!, entry[2]!)
   }
   if (values.get('version') !== '1') throw new Error('Unsupported nau.config.yml version')
-  return stackProfile(values.get('stack') ?? '', values.get('profile') ?? '')
+  return {
+    ...stackProfile(values.get('stack') ?? '', values.get('profile') ?? ''),
+    agent: agentProfile(values.get('agent')),
+  }
 }
