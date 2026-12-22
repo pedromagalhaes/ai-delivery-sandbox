@@ -55,6 +55,8 @@ it('reconstructs the request with only approved local functions', () => {
 
 it('accounts for cached input and refuses incomplete usage', () => {
   expect(codexCost(event)).toBeCloseTo((900 * 1.75 + 100 * 0.175 + 100 * 14) / 1e6, 9)
+  expect(codexCost('event: response.completed\n' + event + 'data: [DONE]\n')).toBe(codexCost(event))
+  expect(() => codexCost(event + event)).toThrow('Missing final usage')
   expect(() => codexCost('data: [DONE]')).toThrow('Missing final usage')
   expect(() => codexCost(event.replace('"cached_tokens":100', '"cached_tokens":1001'))).toThrow(
     'Missing final usage',
@@ -124,9 +126,68 @@ it.each([
   [204, 'empty_response'],
   [null, 'network'],
 ] as const)('logs only safe diagnostics for upstream status %s', async (httpStatus, category) => {
+  const calls = await checkFailure(httpStatus, 'private response')
+  expect(calls).toEqual([[{ stopped: true, request: 1, httpStatus, category }]])
+})
+
+it.each([
+  [
+    'response.failed',
+    { response: { error: { code: 'server_error', message: 'private' } } },
+    'response_failed',
+    'server_error',
+  ],
+  [
+    'response.incomplete',
+    {
+      response: {
+        incomplete_details: { reason: 'max_output_tokens' },
+        usage: { input_tokens: 100, output_tokens: 10 },
+      },
+    },
+    'response_incomplete',
+    'max_output_tokens',
+  ],
+  [
+    'error',
+    { code: 'insufficient_quota', message: 'private' },
+    'response_error',
+    'insufficient_quota',
+  ],
+  ['error', { error: { code: 'private code', message: 'private' } }, 'response_error', 'unknown'],
+  [
+    'response.failed',
+    { response: { error: { code: 'private code' } } },
+    'response_failed',
+    'unknown',
+  ],
+  [
+    'response.incomplete',
+    { response: { incomplete_details: { reason: 'private reason' } } },
+    'response_incomplete',
+    'unknown',
+  ],
+] as const)(
+  'stops on %s and records only approved diagnostics',
+  async (type, details, category, reason) => {
+    const failure = 'data: ' + JSON.stringify({ type, ...details }) + '\r\n\r\n'
+    const calls = await checkFailure(200, 'event: ' + type + '\r\n' + failure + event)
+    expect(calls).toEqual([[{ stopped: true, request: 1, httpStatus: 200, category, reason }]])
+    expect(() => codexCost(event + failure)).toThrow(category)
+  },
+)
+
+it('recognizes an SSE error even without a JSON type', async () => {
+  const calls = await checkFailure(200, 'event: error\ndata: {"message":"private"}\n\n')
+  expect(calls).toEqual([
+    [{ stopped: true, request: 1, httpStatus: 200, category: 'response_error', reason: 'unknown' }],
+  ])
+})
+
+async function checkFailure(httpStatus: number | null, payload: string) {
   const request = vi.fn<typeof fetch>(async () => {
     if (httpStatus === null) throw new Error('private network details')
-    return new Response(httpStatus === 204 ? null : 'private response', {
+    return new Response(httpStatus === 204 ? null : payload, {
       status: httpStatus,
       statusText: 'private status',
       headers: { 'x-detail': 'private header' },
@@ -143,8 +204,8 @@ it.each([
     expect(await response.json()).toEqual({ error: { message: 'Request refused by NAU' } })
     expect((await post()).status).toBe(429)
     expect(request).toHaveBeenCalledTimes(1)
-    expect(log.mock.calls).toEqual([[{ stopped: true, request: 1, httpStatus, category }]])
+    return log.mock.calls
   } finally {
     proxy.close()
   }
-})
+}
