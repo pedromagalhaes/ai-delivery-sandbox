@@ -73,8 +73,8 @@ jobs:
           repositories: |
             ai-delivery-sandbox
             ${{ inputs.target }}
-          permission-contents: write
-          permission-pull-requests: write
+          permission-contents: read
+          permission-pull-requests: read
       - name: Verify the App installation and target protections
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -90,10 +90,19 @@ jobs:
           for level in R0 R1 R2 R3; do
             gh api "repos/$REPO/labels/risk:$level" --silent
           done
+      - id: claim
+        if: inputs.mode == 'deliver'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
+          owner: pedromagalhaes
+          repositories: ai-delivery-sandbox
+          permission-contents: write
       - name: Reserve the exact approval before spending
         if: inputs.mode == 'deliver'
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.claim.outputs.token }}
           BASE_SHA: ${{ steps.pin.outputs.sha }}
           JIRA_CLOUD_ID: ${{ vars.JIRA_CLOUD_ID }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
@@ -360,34 +369,41 @@ jobs:
           JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
           DELIVERY_APPROVAL: ${{ vars.JIRA_DELIVERY_APPROVAL }}
         run: node pipeline/scripts/jira-delivery-cli.ts recheck
-      - id: app
+      - id: log
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
         with:
           client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
           owner: pedromagalhaes
-          repositories: |
-            ai-delivery-sandbox
-            ${{ inputs.target }}
+          repositories: ai-delivery-sandbox
           permission-contents: write
-          permission-pull-requests: write
       - name: Resolve verified App identity
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.log.outputs.token }}
+          SLUG: ${{ steps.log.outputs.app-slug }}
         run: |
           test "$SLUG" = nau-delivery-agent
           id="$(gh api "/users/${SLUG}%5Bbot%5D" --jq .id)"
           echo "BOT_NAME=${SLUG}[bot]" >> "$GITHUB_ENV"
           echo "BOT_EMAIL=${id}+${SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_ENV"
+      - id: target
+        if: startsWith(steps.report.outputs.outcome, 'pr')
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
+          owner: pedromagalhaes
+          repositories: ${{ inputs.target }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Open a new target pull request
         if: startsWith(steps.report.outputs.outcome, 'pr')
         working-directory: work
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.target.outputs.token }}
           CHECKED_TREE: ${{ needs.gate.outputs.tree }}
         run: bash ../pipeline/scripts/publish-jira.sh
       - name: Append the public record in the sandbox
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.log.outputs.token }}
         run: bash pipeline/scripts/append-run-log.sh "$RUNNER_TEMP/run.json"

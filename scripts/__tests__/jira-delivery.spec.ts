@@ -132,3 +132,30 @@ it('keeps App access separate from model execution and patch checks', () => {
   expect(publisher).not.toMatch(/--force|gh issue|gh pr merge/)
   expect(publisher).toContain('CHECKED_TREE')
 })
+
+it('limits each installation token to its operation', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/jira-delivery.yml', import.meta.url),
+    'utf8',
+  )
+  const steps = workflow
+    .split('      - id: ')
+    .filter((step) => step.split('\n      - ')[0]!.includes('actions/create-github-app-token@'))
+  expect(steps.map((step) => step.split('\n')[0])).toEqual(['app', 'claim', 'log', 'target'])
+  const [access, claim, log, target] = steps as [string, string, string, string]
+  expect(access).toContain('permission-contents: read')
+  expect(access).toContain('permission-pull-requests: read')
+  expect(access).not.toContain(': write')
+  expect(claim).toContain("if: inputs.mode == 'deliver'")
+  for (const step of [claim, log]) {
+    expect(step).toContain('repositories: ai-delivery-sandbox\n')
+    expect(step).toContain('permission-contents: write')
+    expect(step).not.toContain('permission-pull-requests:')
+  }
+  expect(target).toContain("if: startsWith(steps.report.outputs.outcome, 'pr')")
+  expect(target).toContain('repositories: ${{ inputs.target }}\n')
+  expect(target).toContain('permission-pull-requests: write')
+  expect(
+    [...workflow.matchAll(/GH_TOKEN: .*steps\.(\w+)\.outputs/g)].map((match) => match[1]),
+  ).toEqual(['app', 'claim', 'log', 'target', 'log'])
+})
