@@ -12,13 +12,15 @@ is a separate owner dispatch on the sandbox main branch. Use fictional data only
 2. The delivery token requests Contents and Pull requests with write access
    for those two repositories. Metadata is read-only. The App no longer needs
    Issues access. Do not grant administration,
-   workflows or bypass access. Keep the existing App and model secrets in the
+   workflows or exceptions to main or tag rules. Only the update rule on
+   `run-log` permits this App to write. Keep the existing App and model secrets in the
    sandbox only. Keep main protected with required checks and a human review.
 3. Ensure the target has `risk:R0` through `risk:R3`. The owner can use
    `bash scripts/setup-labels.sh pedromagalhaes/nau-web` to provision them.
-   For a library, first review and apply the [release tag ruleset](../policy/library-release-tags.json)
-   to that library. It limits creation, update and deletion of v* tags to
-   repository administrators. Confirm the App cannot bypass it before adding
+   For a library, apply both the [creation rule](../policy/library-release-creators.json)
+   and [immutability rule](../policy/library-release-tags.json). Only repository
+   administrators can create v* tags. Nobody can move or delete them under
+   the active rules. Confirm the App has no exception before adding
    the library to the installation. Use the same label script with the library
    repository. No library settings are applied by the workflow.
 4. In the sandbox Actions tab select **Jira target delivery** on **main**.
@@ -36,7 +38,9 @@ checks. The following steps are only for an explicitly approved paid run.
    fresh **To Do** to **Ready for AI** transition. Check the baseline job.
    Read the numeric change ID from the receipt `jira-dry-run-NAU-4-<id>`.
 2. Set `JIRA_DELIVERY_APPROVAL` to `NAU-4:<id>:nau-web` with that exact ID.
-   Dispatch **deliver** with the same key, ID and target. The CLI and proxy
+   Dispatch **deliver** with the same key, ID and target. Confirm `public_demo`
+   only for fictional requests whose changes may be disclosed publicly.
+   The workflow checks this before reserving the approval. The CLI and proxy
    are configured for Haiku with a USD 1 budget each for the same run.
    Metering can lag an in-flight request.
 3. The workflow checks the latest status transition, actor and unchanged
@@ -55,9 +59,15 @@ loses its Git directory before the isolated dependency install. The agent
 receives a read-only prompt and command list. Jira credentials and the App
 token never enter its container. Only the proxy holds the model key.
 
-Only the patch crosses jobs as a one-day artifact. Explicit decision and
-numeric metrics travel as job outputs. The patch can contain generated text,
-so keep private details out of the demo. Independent jobs apply the same
+The first policy check runs against the staged index before upload. A blocked
+change records R3 without uploading its patch. Empty or invalid verdicts
+stop delivery. Only the risk level is printed. The full verdict stays local.
+
+Eligible patches cross jobs as one-day artifacts. Treat artifacts, checks,
+logs, branch names and PRs as public even when a later check fails. The
+risk policy does not classify confidential data. Never submit private Jira
+content. A confidential deployment needs private processing and storage.
+Independent jobs apply the same
 artifact ID and compare the gated Git tree. Browser tests use the base
 revision. Library checks include `verify:dist`.
 
@@ -79,3 +89,11 @@ approval of the App's latest commit. Check the acceptance criteria, risk
 classification, diff and CI results before approving. Merging a library
 change leaves the website on its pinned versions. Jira status write-back
 and automatic release coordination are outside this workflow.
+
+## Run history
+
+The delivery App is the only permitted writer on `run-log`. A separate
+ruleset prevents deletion and non-fast-forward updates. A normal commit can
+still change an existing file, so keep an independent backup and check
+that prior approval records are unchanged before restoring service.
+Never replay a paid delivery as a recovery test.

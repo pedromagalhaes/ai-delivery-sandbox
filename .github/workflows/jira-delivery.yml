@@ -20,6 +20,10 @@ on:
       change_id:
         description: Approved Jira transition ID for delivery
         type: string
+      public_demo:
+        description: I confirm this fictional request and its proposed changes are suitable for public disclosure
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +57,11 @@ jobs:
         with:
           node-version-file: pipeline/.nvmrc
           package-manager-cache: false
+      - name: Confirm public demo scope before reserving a paid attempt
+        if: inputs.mode == 'deliver' && !inputs.public_demo
+        run: |
+          echo 'Only public demo deliveries are permitted.'
+          exit 1
       - id: pin
         run: node pipeline/scripts/jira-delivery-cli.ts pin
       - id: app
@@ -77,7 +86,7 @@ jobs:
           gh api installation/repositories | jq -e --arg target "$REPO" --arg sandbox "$GITHUB_REPOSITORY" \
             '([.repositories[].full_name] | sort) == ([$sandbox, $target] | sort)'
           gh api "repos/$REPO/branches/main" | jq -e '.protected == true'
-          gh api "repos/$GITHUB_REPOSITORY/branches/run-log" --silent
+          gh api "repos/$GITHUB_REPOSITORY/branches/run-log" | jq -e '.protected == true'
           for level in R0 R1 R2 R3; do
             gh api "repos/$REPO/labels/risk:$level" --silent
           done
@@ -102,6 +111,7 @@ jobs:
       decision: ${{ steps.result.outputs.decision }}
       metrics: ${{ steps.result.outputs.metrics }}
       artifact: ${{ steps.patch.outputs.artifact-id }}
+      preflight: ${{ steps.preflight.outputs.level }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -156,8 +166,20 @@ jobs:
         run: |
           bash pipeline/scripts/collect-agent-output.sh work "$RUNNER_TEMP/shadow.git" "$RUNNER_TEMP/agent-output"
           node pipeline/scripts/jira-delivery-cli.ts result
-      - id: patch
+      - id: preflight
         if: steps.result.outputs.decision == 'implement'
+        env:
+          GIT_DIR: ${{ runner.temp }}/shadow.git
+          GIT_WORK_TREE: ${{ github.workspace }}/work
+          BASE_SHA: ${{ needs.access.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          node pipeline/scripts/gate-cli.ts pipeline/policy/policy.json "$RUNNER_TEMP/preflight.json" "$AGENT_TARGET" --staged
+          level="$(jq -er '.level | select(. == "R0" or . == "R1" or . == "R2" or . == "R3")' "$RUNNER_TEMP/preflight.json")"
+          echo "level=$level" >> "$GITHUB_OUTPUT"
+      - id: patch
+        if: contains(fromJSON('["R0","R1","R2"]'), steps.preflight.outputs.level)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: target-patch
@@ -167,7 +189,7 @@ jobs:
 
   gate:
     needs: [access, agent]
-    if: needs.agent.outputs.decision == 'implement'
+    if: needs.agent.outputs.decision == 'implement' && contains(fromJSON('["R0","R1","R2"]'), needs.agent.outputs.preflight)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -201,7 +223,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
-          git apply --index --binary "$RUNNER_TEMP/patch/changes.patch"
+          git apply --whitespace=nowarn --index --binary "$RUNNER_TEMP/patch/changes.patch" 2>/dev/null
           node ../pipeline/scripts/gate-cli.ts ../pipeline/policy/policy.json "$RUNNER_TEMP/gate.json" "$AGENT_TARGET"
           echo "level=$(jq -er .level "$RUNNER_TEMP/gate.json")" >> "$GITHUB_OUTPUT"
           echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
@@ -247,7 +269,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
-          git apply --index --binary "$RUNNER_TEMP/patch/changes.patch"
+          git apply --whitespace=nowarn --index --binary "$RUNNER_TEMP/patch/changes.patch" 2>/dev/null
           test "$(git write-tree)" = "$CHECKED_TREE"
           if [[ "$AGENT_TARGET" == nau-web ]]; then
             git restore --source="$BASE_SHA" --staged --worktree -- e2e playwright.config.ts
@@ -288,7 +310,8 @@ jobs:
     if: >-
       always() && !cancelled() && github.run_attempt == 1 &&
       needs.access.result == 'success' && needs.agent.result == 'success' &&
-      (needs.gate.result == 'success' || (needs.gate.result == 'skipped' && needs.agent.outputs.decision != 'implement'))
+      (needs.gate.result == 'success' || (needs.gate.result == 'skipped' &&
+      (needs.agent.outputs.decision != 'implement' || needs.agent.outputs.preflight == 'R3')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -306,7 +329,7 @@ jobs:
       - name: Assemble public metadata from trusted step outcomes
         id: report
         env:
-          LEVEL: ${{ needs.gate.outputs.level }}
+          LEVEL: ${{ needs.agent.outputs.preflight == 'R3' && 'R3' || needs.gate.outputs.level }}
           METRICS: ${{ needs.agent.outputs.metrics }}
           CHECKS_JOB: ${{ needs.checks.result }}
           CHECKS: >-

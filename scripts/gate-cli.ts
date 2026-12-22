@@ -11,7 +11,7 @@ import {
   type Policy,
 } from './gate.ts'
 
-const [policyPath, outPath, target] = process.argv.slice(2)
+const [policyPath, outPath, target, mode] = process.argv.slice(2)
 if (!policyPath || !outPath) {
   console.error('usage: node scripts/gate-cli.ts <policy.json> <out.json> [target]')
   process.exit(2)
@@ -29,7 +29,7 @@ if (target !== undefined) {
     }
   }
 }
-git('add', '-A')
+if (mode !== '--staged') git('add', '-A')
 const nameStatus = parseNameStatus(git('diff', '--cached', '--name-status', '--no-renames'))
 const numstat = parseNumstat(git('diff', '--cached', '--numstat', '--no-renames'))
 const modes = parseRawModes(git('diff', '--cached', '--raw', '--no-renames'))
@@ -48,4 +48,3 @@ const result = evaluate(policy, changes)
 
 writeFileSync(outPath, JSON.stringify(result, null, 2))
 console.log(`Gate: ${result.level ?? 'no changes'}`)
-for (const reason of result.reasons) console.log(`  - ${reason}`)

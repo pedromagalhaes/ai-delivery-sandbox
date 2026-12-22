@@ -43,6 +43,7 @@ Spending has three independent limits: a budget per run in the agent, a hard cap
 
 ### Known limits
 
+- This public pilot accepts only fictional tickets. Confirm `public_demo` before paid delivery. The [pre-upload policy](docs/jira-delivery.md#boundaries-and-results) blocks R3 patches but cannot identify all private content.
 - One ticket is too few to estimate a success rate.
 - **The checks job runs agent code**, which could tamper with later steps of that job. The gate and the separate required PR checks limit the damage, but those green ticks are not proof on their own.
 - Ticket text can contain malicious instructions. Isolation, policy checks and human review reduce this risk.
