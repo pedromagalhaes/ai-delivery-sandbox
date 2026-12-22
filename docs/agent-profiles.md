@@ -81,3 +81,10 @@ valid final usage. A 429 groups rate limits and quota issues together.
 The proxy omits headers, bodies and exception messages. The agent receives
 a generic 502 and subsequent requests are refused. Missing usage does not
 establish that a call was free.
+
+An HTTP 200 stream can still fail. The proxy maps `response.failed`,
+`response.incomplete` and `error` to `response_failed`, `response_incomplete`
+and `response_error`. Only allowlisted codes or reasons appear in `reason`.
+All other values become `unknown`. Any of these events stops the run, even
+if the stream also reports usage. Success requires a single
+`response.completed` event with valid usage.

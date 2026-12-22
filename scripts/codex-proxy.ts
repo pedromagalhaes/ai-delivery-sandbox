@@ -82,24 +82,59 @@ export function codexRequest(body: string, remaining: number) {
   return JSON.stringify({ ...request, max_output_tokens: limit })
 }
 
+const safeReasons = new Set([
+  'max_output_tokens',
+  'content_filter',
+  'context_length_exceeded',
+  'invalid_request_error',
+  'invalid_api_key',
+  'insufficient_quota',
+  'rate_limit_exceeded',
+  'model_not_found',
+  'server_error',
+])
+
+class StreamFailure extends Error {
+  category: 'response_failed' | 'response_incomplete' | 'response_error'
+  reason: string
+
+  constructor(category: StreamFailure['category'], reason: unknown) {
+    super(category)
+    this.category = category
+    this.reason = typeof reason === 'string' && safeReasons.has(reason) ? reason : 'unknown'
+  }
+}
+
 export function codexCost(stream: string) {
+  let cost: number | undefined
+  let eventName = ''
   for (const line of stream.split('\n')) {
+    if (!line.trim()) eventName = ''
+    if (line.startsWith('event:')) eventName = line.slice(6).trim()
     if (!line.startsWith('data:') || line.slice(5).trim() === '[DONE]') continue
     const event = JSON.parse(line.slice(5))
+    if (event.type === 'response.failed' || eventName === 'response.failed')
+      throw new StreamFailure('response_failed', event.response?.error?.code)
+    if (event.type === 'response.incomplete' || eventName === 'response.incomplete')
+      throw new StreamFailure('response_incomplete', event.response?.incomplete_details?.reason)
+    if (event.type === 'error' || eventName === 'error')
+      throw new StreamFailure('response_error', event.code ?? event.error?.code)
     if (event.type !== 'response.completed') continue
     const usage = event.response?.usage
     const input = usage?.input_tokens
     const output = usage?.output_tokens
     const cached = usage?.input_tokens_details?.cached_tokens ?? 0
     if (
+      cost !== undefined ||
       ![input, output, cached].every((n) => Number.isSafeInteger(n) && n >= 0) ||
       cached > input ||
       input + output === 0
     )
-      break
-    return ((input - cached) * inputPrice + cached * cachedPrice + output * outputPrice) / million
+      throw new Error('Missing final usage')
+    cost = ((input - cached) * inputPrice + cached * cachedPrice + output * outputPrice) / million
   }
-  throw new Error('Missing final usage')
+  if (cost === undefined) throw new Error('Missing final usage')
+  return cost
 }
 
 function httpCategory(status: number) {
@@ -209,14 +244,16 @@ export function createCodexProxy({
       if (spent > maxUsd) return reject(429)
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(stream)
-    } catch {
+    } catch (error) {
       if (sent) {
         stopped = true
+        const failure = error instanceof StreamFailure ? error : undefined
         log({
           stopped: true,
           request: served,
           httpStatus,
-          category: timeout?.aborted ? 'timeout' : category,
+          category: failure?.category ?? (timeout?.aborted ? 'timeout' : category),
+          ...(failure && { reason: failure.reason }),
         })
       }
       reject(sent ? 502 : 403)
