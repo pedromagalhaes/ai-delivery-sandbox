@@ -71,3 +71,13 @@ Run `pnpm test` for offline policy, accounting and tool tests. Local Docker
 verification used the actual Codex CLI with simulated Responses events.
 A paid provider run and live GitHub dispatch remain separate validation steps.
 Deploy the site's snapshot allowlist before producing the first Codex record.
+
+### Codex proxy diagnostics
+
+When a provider call fails, the proxy stops and logs the request number,
+`httpStatus` and a fixed `category`. A null status means no HTTP response
+was available. A 200 with `invalid_usage` means the stream did not yield
+valid final usage. A 429 groups rate limits and quota issues together.
+The proxy omits headers, bodies and exception messages. The agent receives
+a generic 502 and subsequent requests are refused. Missing usage does not
+establish that a call was free.

@@ -102,6 +102,27 @@ export function codexCost(stream: string) {
   throw new Error('Missing final usage')
 }
 
+function httpCategory(status: number) {
+  switch (status) {
+    case 400:
+    case 422:
+      return 'invalid_request'
+    case 401:
+      return 'authentication'
+    case 403:
+      return 'permission_denied'
+    case 404:
+      return 'not_found'
+    case 408:
+    case 504:
+      return 'timeout'
+    case 429:
+      return 'rate_limit_or_quota'
+    default:
+      return status >= 500 ? 'upstream_server' : 'upstream_http'
+  }
+}
+
 interface Options {
   apiKey: string
   maxUsd: number
@@ -139,6 +160,9 @@ export function createCodexProxy({
     if (busy || stopped || served >= maxRequests || spent >= maxUsd) return reject(429)
     busy = true
     let sent = false
+    let httpStatus: number | null = null
+    let category = 'network'
+    let timeout: AbortSignal | undefined
     try {
       const chunks: Buffer[] = []
       let size = 0
@@ -148,12 +172,13 @@ export function createCodexProxy({
         chunks.push(chunk)
       }
       const body = codexRequest(Buffer.concat(chunks).toString('utf8'), maxUsd - spent)
+      timeout = AbortSignal.timeout(180000)
       sent = true
       served++
       const upstream = await request('https://api.openai.com/v1/responses', {
         method: 'POST',
         redirect: 'error',
-        signal: AbortSignal.timeout(180000),
+        signal: timeout,
         headers: {
           authorization: 'Bearer ' + apiKey,
           'content-type': 'application/json',
@@ -161,16 +186,24 @@ export function createCodexProxy({
         },
         body,
       })
+      httpStatus = upstream.status
+      category = upstream.ok ? 'empty_response' : httpCategory(httpStatus)
       if (!upstream.ok || !upstream.body) throw new Error('Upstream refused')
+      category = 'stream_error'
       const parts: Buffer[] = []
       let length = 0
       for await (const chunk of upstream.body) {
         length += chunk.byteLength
-        if (length > 8 * 1024 * 1024) throw new Error('Response too large')
+        if (length > 8 * 1024 * 1024) {
+          category = 'response_too_large'
+          throw new Error('Response too large')
+        }
         parts.push(Buffer.from(chunk))
       }
       const stream = Buffer.concat(parts)
+      category = 'invalid_usage'
       const usd = codexCost(stream.toString('utf8'))
+      category = 'proxy_error'
       spent += usd
       log({ model, request: served, usd, spentUsd: spent })
       if (spent > maxUsd) return reject(429)
@@ -179,7 +212,12 @@ export function createCodexProxy({
     } catch {
       if (sent) {
         stopped = true
-        log({ stopped: true, request: served })
+        log({
+          stopped: true,
+          request: served,
+          httpStatus,
+          category: timeout?.aborted ? 'timeout' : category,
+        })
       }
       reject(sent ? 502 : 403)
     } finally {
