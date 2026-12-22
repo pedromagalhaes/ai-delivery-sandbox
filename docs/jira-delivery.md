@@ -9,8 +9,10 @@ is a separate owner dispatch on the sandbox main branch. Use fictional data only
 1. Open [installed GitHub Apps](https://github.com/settings/installations) and
    configure `nau-delivery-agent`. Select only the sandbox and the approved
    target, initially `nau-web`. Keep the sandbox selected for the run log.
-2. The delivery token requests Contents and Pull requests with write access
-   for those two repositories. Metadata is read-only. The App no longer needs
+2. The access check requests read-only Contents and Pull requests on both
+   repositories. The claim and run record each use a separate sandbox-only
+   Contents writer. Only a publishable result requests Contents and Pull
+   requests write access on the selected target. The App no longer needs
    Issues access. Do not grant administration,
    workflows or exceptions to main or tag rules. Only the update rule on
    `run-log` permits this App to write. Keep the existing App and model secrets in the
