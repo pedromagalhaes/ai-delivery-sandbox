@@ -200,6 +200,19 @@ it('records only a bounded reason on refusals and rejects conflicting approvals'
     })
   }
   expect(result('none', 'needs_info')).not.toHaveProperty('scopeReason')
+  for (const reason of [
+    'policy_required_check',
+    'policy_test_integrity',
+    'policy_repository_rule',
+  ]) {
+    expect(result(reason)).toEqual({
+      decision: 'out_of_scope',
+      scopeReason: reason,
+      turns: null,
+      costUsd: null,
+      durationMs: null,
+    })
+  }
   expect(() => result('deployment', 'implement')).toThrow('No successful agent result')
 })
 

@@ -24,6 +24,20 @@ const change = (path: string, extra: Partial<FileChange> = {}): FileChange => ({
   ...extra,
 })
 
+it('classifies the NAU-6 component and new regression test as R1 without granting extra access', () => {
+  const policy = targetPolicy('nau-web', shared)
+  const edits = [
+    change('src/components/RunFilters.vue', { addedLines: ['searchInput.value?.focus()'] }),
+    change('src/components/__tests__/RunFilters.spec.ts', {
+      status: 'A',
+      deleted: 0,
+      addedLines: ['expect(document.activeElement).toBe(input)'],
+    }),
+  ]
+  expect(evaluate(policy, edits).level).toBe('R1')
+  expect(evaluate(policy, [...edits, change('src/components/package.json')]).level).toBe('R3')
+})
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })

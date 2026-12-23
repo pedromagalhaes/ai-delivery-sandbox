@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest'
 import { deliveryTicket, type JiraIssue } from '../delivery-ticket.ts'
 import { buildPrompt } from '../prompt.ts'
+import { targetPlan } from '../targets.ts'
 
 const issue: JiraIssue = {
   source: 'jira',
@@ -15,6 +16,32 @@ const issue: JiraIssue = {
   targetRepository: 'nau-web',
   updated: '2026-12-21T13:53:42Z',
 }
+
+it.each(['codex', 'claude-code'])('assigns the NAU-6 checks and paths for %s', (agent) => {
+  const ticket = deliveryTicket({
+    ...issue,
+    key: 'NAU-6',
+    requestType: 'Bug fix',
+    title: 'Return focus to search after clearing run filters',
+    description: 'Focus the search input after reset.',
+    acceptanceCriteria: [
+      'Change only src/components/RunFilters.vue and src/components/__tests__/RunFilters.spec.ts.',
+    ],
+  })
+  for (const requestedTarget of ['nau-web', 'nau-lib-ui', 'nau-lib-core']) {
+    const instructions = buildPrompt({ ...ticket, requestedTarget }, agent).split('</ticket>')[1]!
+    const plan = targetPlan(requestedTarget)
+    expect(instructions).toContain(`R1 candidates: ${plan.R1.join(', ')}.`)
+    expect(instructions).toContain('never override forbidden paths')
+    expect(instructions).toContain('adjacent __tests__')
+    expect(instructions).toContain(`each separately: ${plan.agentCommands.join(', ')}.`)
+    expect(plan.agentCommands).not.toContain('pnpm test:e2e')
+    expect(instructions.includes('pnpm test:e2e')).toBe(requestedTarget === 'nau-web')
+  }
+  const web = buildPrompt(ticket, agent)
+  expect(web).toContain('outside the agent after the gate: pnpm test:e2e')
+  expect(web).toContain('pending in not_verified')
+})
 
 it('keeps embedded delimiters inside the ticket', () => {
   const prompt = buildPrompt(deliveryTicket(issue))

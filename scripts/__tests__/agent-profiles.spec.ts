@@ -167,7 +167,22 @@ it('keeps only the scope code from a structured Codex refusal', () => {
     costUsd: 0.02,
     durationMs: 123,
   })
-  for (const reason of [undefined, 'private', ['deployment']])
+  for (const reason of [
+    'policy_required_check',
+    'policy_test_integrity',
+    'policy_repository_rule',
+  ]) {
+    expect(result(reason)).toEqual({
+      decision: 'out_of_scope',
+      scopeReason: reason,
+      turns: null,
+      costUsd: 0.02,
+      durationMs: 123,
+    })
+    expect(() => result(reason, 'implement')).toThrow('Inconsistent scope reason')
+    expect(() => result(reason, 'needs_info')).toThrow('Inconsistent scope reason')
+  }
+  for (const reason of [undefined, 'private', ['deployment'], 'policy_required_check\nprivate'])
     expect(() => result(reason)).toThrow('Invalid Codex decision')
   expect(() => result('wrong_repository', 'implement')).toThrow('Inconsistent scope reason')
 })
