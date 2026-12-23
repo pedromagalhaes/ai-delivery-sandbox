@@ -42,6 +42,7 @@ it.each(['claude-code', 'codex'])(
     })
     const prompt = buildPrompt(ticket, agent).split('</ticket>')[1]!
     expect(prompt).toContain('R0 candidates: src/i18n/en.json, src/i18n/pt.json')
+    expect(prompt.includes('replace_text')).toBe(agent === 'codex')
     expect(prompt).toContain('existing tests already exercise the localized value')
     expect(prompt).toMatch(/"needs_info": .*contradictory criteria/)
     expect(prompt).toMatch(/"scopeReason": "none" .*"wrong_repository".*"policy_conflict"/)

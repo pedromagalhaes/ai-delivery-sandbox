@@ -25,5 +25,5 @@ args = ["/opt/nau/codex-tools.ts"]
 required = true
 env_vars = ["CI", "pnpm_config_verify_deps_before_run"]
 tool_timeout_sec = 150
-enabled_tools = ["list", "read", "write", "check"]
+enabled_tools = ["list", "read", "replace_text", "write", "check"]
 default_tools_approval_mode = "approve"

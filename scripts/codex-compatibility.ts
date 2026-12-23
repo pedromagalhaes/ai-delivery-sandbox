@@ -51,7 +51,7 @@ export function compatibilityCases() {
     ['proxy', full],
   ].map(([stage, fields]) => ({
     stage,
-    body: JSON.stringify({ ...fields, max_output_tokens: maxOutput }),
+    body: JSON.stringify({ ...fields, max_output_tokens: stage === 'minimal' ? 384 : maxOutput }),
   }))
 }
 
@@ -73,7 +73,7 @@ export async function checkCompatibility(
 ) {
   let spentUsd = 0
   for (const { stage, body } of compatibilityCases()) {
-    if (spentUsd + codexReservation(body, maxOutput) > budget) {
+    if (spentUsd + codexReservation(body, JSON.parse(body).max_output_tokens) > budget) {
       log({ stage, category: 'budget', spentUsd })
       return false
     }

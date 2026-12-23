@@ -66,6 +66,9 @@ it('allows project text edits and denies indirect paths, protected files and she
       'nau.config.yml',
     ]) {
       expect(() => call('write', { path, content: 'test' })).toThrow(/Invalid|Protected/)
+      expect(() => call('replace_text', { path, before: 'old', after: 'new' })).toThrow(
+        /Invalid|Protected/,
+      )
     }
     for (const command of [
       'pnpm other',
@@ -116,6 +119,7 @@ it('keeps the proxy key outside the sealed agent for both profiles', () => {
   expect(workflow.indexOf('CONFIGURED:')).toBeLessThan(workflow.indexOf('id: claim'))
   expect(workflow).toContain("needs.access.outputs.agent == 'codex' && secrets.OPENAI_API_KEY")
   const config = readFileSync('scripts/codex.toml', 'utf8')
+  expect(config).toContain('enabled_tools = ["list", "read", "replace_text", "write", "check"]')
   expect(config).toContain('shell_tool = false')
   expect(config).toContain('web_search = "disabled"')
   expect(config).toContain('http://model-proxy:8080/v1')

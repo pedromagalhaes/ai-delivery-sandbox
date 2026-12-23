@@ -10,7 +10,7 @@ export function buildPrompt(ticket: DeliveryTicket, agent: string = defaultAgent
   const scope = `Work only in ${target.repository}. Use the approved ${target.stack} / ${target.profile} profile. Never edit nau.config.yml. For implementation, run each check separately: ${target.agentCommands.join(', ')}.`
   const codex = agent === 'codex'
   const edit = codex
-    ? 'Use only the nau list, read, write and check tools. Paths are relative to the project root. Use list with . for the root. Read each file before replacing its complete content with write. Run checks individually with check.'
+    ? 'Use only the nau list, read, replace_text, write and check tools. Paths are relative to the project root. Use list with . for the root. Read the file first. For existing files use replace_text with the exact unique before and after text. For JSON include the key and value in the match. If refused, reread and refine the match. Reserve write for new files. Run checks individually with check.'
     : 'Change files with the Edit and Write tools.'
   const finish = codex
     ? 'Return only the final JSON object. Do not write a result file. Use'

@@ -22,15 +22,25 @@ it('reserves less than ten cents across all six fixed requests', () => {
     'proxy',
   ])
   const requests = cases.map((c) => JSON.parse(c.body))
-  for (const r of requests)
-    expect(r).toMatchObject({ model: 'gpt-5.3-codex', store: false, max_output_tokens: 512 })
-  expect(cases.reduce((sum, c) => sum + codexReservation(c.body, 512), 0)).toBeLessThan(0.1)
+  for (const [index, r] of requests.entries())
+    expect(r).toMatchObject({
+      model: 'gpt-5.3-codex',
+      store: false,
+      max_output_tokens: index === 0 ? 384 : 512,
+    })
+  expect(
+    cases.reduce(
+      (sum, c) => sum + codexReservation(c.body, JSON.parse(c.body).max_output_tokens),
+      0,
+    ),
+  ).toBeLessThan(0.1)
   expect(requests[0].stream).toBeUndefined()
   expect(requests[1]).toMatchObject({ stream: true, reasoning: { effort: 'low' } })
   expect(requests[2].text.format).toMatchObject({ type: 'json_schema', strict: true })
   expect(requests[3].tools.map((t: { name: string }) => t.name)).toEqual([
     'list',
     'read',
+    'replace_text',
     'write',
     'check',
   ])

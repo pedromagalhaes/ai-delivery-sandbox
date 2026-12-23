@@ -53,7 +53,10 @@ human PR review apply. Test scripts still execute project code.
 Codex runs [non-interactively](https://learn.chatgpt.com/docs/non-interactive-mode)
 outside the checkout with ephemeral state, a read-only native sandbox, shell
 tools disabled and a [fixed configuration](../scripts/codex.toml).
-A local stdio server offers list, read, write and check. It confines writes
+A local stdio server offers list, read, replace_text, write and check.
+For small edits, replace_text requires one exact, non-empty match in an existing
+UTF-8 file. It preserves surrounding bytes, checks JSON syntax for JSON files
+and limits both input and output to 256 KiB. The server confines writes
 to src and e2e. It rejects hidden paths, symlinks and commands outside
 the approved pnpm list. The proxy sends only local function definitions.
 The runner validates the final JSON and reports the decision, numeric metrics
@@ -98,7 +101,7 @@ output, flat functions, namespaced functions and a proxy-built message payload.
 It checks request acceptance and usage accounting. It never executes a tool,
 reads Jira, checks out a target or starts a delivery.
 
-Each request allows 512 output tokens. Before sending, the check adds an input
+The plain request allows 384 output tokens and the other five allow 512 each. Before sending, the check adds an input
 estimate (request bytes plus 4096 tokens) and the maximum output cost to the
 reported spend. It stops before exceeding the USD 0.10 estimated run budget,
 on missing usage or on the first failure. No retries or workflow reruns are

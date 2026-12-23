@@ -36,6 +36,7 @@ it('reconstructs the request with only approved local functions', () => {
   expect(data.tools[0].tools.map((tool: { name: string }) => tool.name)).toEqual([
     'list',
     'read',
+    'replace_text',
     'write',
     'check',
   ])
