@@ -62,7 +62,11 @@ export function publicResult(result: string, cli: string) {
     run.subtype !== 'success'
   )
     throw new Error('No successful agent result')
-  return { decision, ...parseCliOutput(cli) }
+  return {
+    decision,
+    ...(parsed.scopeReason ? { scopeReason: parsed.scopeReason } : {}),
+    ...parseCliOutput(cli),
+  }
 }
 
 export function deliveryReport(

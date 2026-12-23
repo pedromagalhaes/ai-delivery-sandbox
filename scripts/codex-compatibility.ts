@@ -12,7 +12,7 @@ const budget = 0.1
 const maxOutput = 512
 const model = agentProfile('codex').model
 const prompt =
-  'Synthetic test. Do not call tools. Reply OK or use the required schema with needs_info, summary OK and empty lists.'
+  'No tools. Reply OK or use schema: needs_info, scopeReason none, summary OK, empty lists.'
 
 export function compatibilityCases() {
   const input = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] }]

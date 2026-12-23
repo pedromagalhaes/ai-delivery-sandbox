@@ -29,3 +29,24 @@ it('refuses a ticket without a supported target', () => {
     'Unknown target repository',
   )
 })
+
+it.each(['claude-code', 'codex'])(
+  'checks existing coverage before declining a copy change with %s',
+  (agent) => {
+    const ticket = deliveryTicket({
+      ...issue,
+      key: 'NAU-5',
+      title: 'Suggest clearing filters when no runs match',
+      description: 'Existing coverage in RunsPage.spec.ts checks the empty message.',
+      acceptanceCriteria: ['Change only runs.empty in both translations.'],
+    })
+    const prompt = buildPrompt(ticket, agent).split('</ticket>')[1]!
+    expect(prompt).toContain('R0 candidates: src/i18n/en.json, src/i18n/pt.json')
+    expect(prompt).toContain('existing tests already exercise the localized value')
+    expect(prompt).toMatch(/"needs_info": .*contradictory criteria/)
+    expect(prompt).toMatch(/"scopeReason": "none" .*"wrong_repository".*"policy_conflict"/)
+    expect(buildPrompt({ ...ticket, requestedTarget: 'nau-lib-core' }, agent)).not.toContain(
+      'src/i18n/en.json',
+    )
+  },
+)

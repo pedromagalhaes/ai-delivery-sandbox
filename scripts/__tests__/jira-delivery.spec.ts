@@ -170,3 +170,29 @@ it('requires a separate Codex authorization for the same single-use claim', () =
   expect(delivery.prompt).toContain('nau list')
   expect(delivery.prompt).not.toContain('.agent/result.json')
 })
+
+it('records only a bounded reason on refusals and rejects conflicting approvals', () => {
+  const cli = '{"is_error":false,"subtype":"success"}'
+  const result = (scopeReason: unknown, decision = 'out_of_scope') =>
+    publicResult(JSON.stringify({ decision, scopeReason, summary: 'private' }), cli)
+  for (const reason of [
+    'wrong_repository',
+    'policy_conflict',
+    undefined,
+    'none',
+    'private\ntext',
+    ['deployment'],
+    { code: 'dependency' },
+  ]) {
+    expect(result(reason)).toEqual({
+      decision: 'out_of_scope',
+      scopeReason:
+        reason === 'wrong_repository' || reason === 'policy_conflict' ? reason : 'unspecified',
+      turns: null,
+      costUsd: null,
+      durationMs: null,
+    })
+  }
+  expect(result('none', 'needs_info')).not.toHaveProperty('scopeReason')
+  expect(() => result('deployment', 'implement')).toThrow('No successful agent result')
+})

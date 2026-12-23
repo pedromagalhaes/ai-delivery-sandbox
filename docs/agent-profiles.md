@@ -56,8 +56,8 @@ tools disabled and a [fixed configuration](../scripts/codex.toml).
 A local stdio server offers list, read, write and check. It confines writes
 to src and e2e. It rejects hidden paths, symlinks and commands outside
 the approved pnpm list. The proxy sends only local function definitions.
-The runner validates the final JSON and reports only decision and numeric
-metrics. Codex turn count remains null.
+The runner validates the final JSON and reports the decision, numeric metrics
+and a bounded scopeReason code for out_of_scope only. Codex turn count remains null.
 
 The workflow sets USD 1 and 400 requests per run. Claude Code has its own
 budget flag. The Codex proxy serializes requests, estimates input from bytes,

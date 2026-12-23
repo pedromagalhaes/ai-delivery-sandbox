@@ -78,6 +78,7 @@ it('allows project text edits and denies indirect paths, protected files and she
 it('takes metrics only from the isolated proxy and runner', () => {
   const result = JSON.stringify({
     decision: 'implement',
+    scopeReason: 'none',
     summary: 'private',
     acceptance_criteria: [],
     changes: [],
@@ -113,4 +114,32 @@ it('keeps the proxy key outside the sealed agent for both profiles', () => {
   expect(config).toContain('shell_tool = false')
   expect(config).toContain('web_search = "disabled"')
   expect(config).toContain('http://model-proxy:8080/v1')
+})
+
+it('keeps only the scope code from a structured Codex refusal', () => {
+  const result = (scopeReason: unknown, decision = 'out_of_scope') =>
+    codexResult(
+      JSON.stringify({
+        decision,
+        scopeReason,
+        summary: 'private',
+        acceptance_criteria: [],
+        changes: [],
+        questions: [],
+        notes: ['private'],
+        not_verified: [],
+      }),
+      JSON.stringify({ model: 'gpt-5.3-codex', request: 1, spentUsd: 0.02 }),
+      '123',
+    )
+  expect(result('forbidden_path')).toEqual({
+    decision: 'out_of_scope',
+    scopeReason: 'forbidden_path',
+    turns: null,
+    costUsd: 0.02,
+    durationMs: 123,
+  })
+  for (const reason of [undefined, 'private', ['deployment']])
+    expect(() => result(reason)).toThrow('Invalid Codex decision')
+  expect(() => result('wrong_repository', 'implement')).toThrow('Inconsistent scope reason')
 })

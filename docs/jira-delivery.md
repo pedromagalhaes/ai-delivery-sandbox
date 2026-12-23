@@ -85,7 +85,11 @@ but PR creation fails, inspect the branch manually.
 
 The site reads the public delivery record from `run-log/runs` using the Jira
 key, target, PR number and operational metadata. The title, description,
-criteria, free-text result and prompt stay out of the record. Infrastructure
+criteria, free-text result and prompt stay out of the record. Only
+`out_of_scope` includes `scopeReason`, an agent classification from
+`scripts/result-schema.json`. A missing or unusable reason on an otherwise
+accepted refusal becomes `unspecified`. Requester-resolvable ambiguity uses
+`needs_info`. Neither classification grants permission to publish a change. Infrastructure
 failures before publication may leave only the approval claim and Actions logs.
 
 ## After a proposal opens
