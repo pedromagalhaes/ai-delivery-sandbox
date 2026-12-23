@@ -8,6 +8,10 @@ const cachedPrice = 0.175
 const outputPrice = 14
 const million = 1_000_000
 
+export function codexReservation(body: string, outputTokens: number) {
+  return ((Buffer.byteLength(body) + 4096) * inputPrice + outputTokens * outputPrice) / million
+}
+
 function validItem(item: Record<string, unknown>) {
   switch (item.type) {
     case 'message':
@@ -94,7 +98,7 @@ const safeReasons = new Set([
   'server_error',
 ])
 
-class StreamFailure extends Error {
+export class StreamFailure extends Error {
   category: 'response_failed' | 'response_incomplete' | 'response_error'
   reason: string
 
@@ -137,7 +141,7 @@ export function codexCost(stream: string) {
   return cost
 }
 
-function httpCategory(status: number) {
+export function httpCategory(status: number) {
   switch (status) {
     case 400:
     case 422:
