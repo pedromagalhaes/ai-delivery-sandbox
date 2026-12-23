@@ -1,3 +1,4 @@
+import { refusals } from './codex-refusals.ts'
 import { createServer } from 'node:http'
 import { agentProfile } from './agent-profiles.ts'
 import { tools } from './workspace-tools.ts'
@@ -36,6 +37,8 @@ function validItem(item: Record<string, unknown>) {
       return false
   }
 }
+
+class ReservationError extends Error {}
 
 export function codexRequest(body: string, remaining: number) {
   const data = JSON.parse(body)
@@ -82,7 +85,7 @@ export function codexRequest(body: string, remaining: number) {
   const bytes = Buffer.byteLength(JSON.stringify(request))
   const reserved = (bytes + 4096) * inputPrice
   const limit = Math.min(8192, Math.floor((remaining * million - reserved) / outputPrice))
-  if (!Number.isFinite(limit) || limit < 256) throw new Error('Budget exhausted')
+  if (!Number.isFinite(limit) || limit < 256) throw new ReservationError('Budget exhausted')
   return JSON.stringify({ ...request, max_output_tokens: limit })
 }
 
@@ -187,6 +190,7 @@ export function createCodexProxy({
     throw new Error('Invalid proxy limits')
   let spent = 0
   let served = 0
+  const reported = new Set<string>()
   let busy = false
   let stopped = false
   return createServer(async (req, res) => {
@@ -194,9 +198,20 @@ export function createCodexProxy({
       res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ error: { message: 'Request refused by NAU' } }))
     }
+    const refuse = (reason: keyof typeof refusals) => {
+      const status = refusals[reason]
+      if (!reported.has(reason)) {
+        reported.add(reason)
+        log({ refused: reason, httpStatus: status })
+      }
+      reject(status)
+    }
     if (req.url !== '/v1/responses' || req.method !== 'POST' || req.headers['content-encoding'])
-      return reject(403)
-    if (busy || stopped || served >= maxRequests || spent >= maxUsd) return reject(429)
+      return refuse('route_or_encoding')
+    if (stopped) return reject(429)
+    if (busy) return refuse('busy')
+    if (served >= maxRequests) return refuse('request_limit')
+    if (spent >= maxUsd) return refuse('budget_limit')
     busy = true
     let sent = false
     let httpStatus: number | null = null
@@ -207,7 +222,7 @@ export function createCodexProxy({
       let size = 0
       for await (const chunk of req) {
         size += chunk.length
-        if (size > 1024 * 1024) return reject(413)
+        if (size > 1024 * 1024) return refuse('request_too_large')
         chunks.push(chunk)
       }
       const body = codexRequest(Buffer.concat(chunks).toString('utf8'), maxUsd - spent)
@@ -245,7 +260,7 @@ export function createCodexProxy({
       category = 'proxy_error'
       spent += usd
       log({ model, request: served, usd, spentUsd: spent })
-      if (spent > maxUsd) return reject(429)
+      if (spent > maxUsd) return refuse('budget_limit')
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(stream)
     } catch (error) {
@@ -260,7 +275,8 @@ export function createCodexProxy({
           ...(failure && { reason: failure.reason }),
         })
       }
-      reject(sent ? 502 : 403)
+      if (sent) return reject(502)
+      refuse(error instanceof ReservationError ? 'budget_reservation' : 'invalid_request')
     } finally {
       busy = false
     }

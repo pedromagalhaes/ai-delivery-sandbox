@@ -84,7 +84,7 @@ LIMIT="${AGENT_TIMEOUT:-15m}"
 LIMIT_SECONDS="${BASH_REMATCH[1]}"
 if [[ "${BASH_REMATCH[2]:-}" == m ]]; then LIMIT_SECONDS=$((LIMIT_SECONDS * 60)); fi
 (( LIMIT_SECONDS <= 900 )) || exit 2
-run_phase() {
+run_container() {
   local remaining=$((LIMIT_SECONDS - SECONDS + START_SECONDS))
   (( remaining > 0 )) || return 124
   timeout --kill-after=30s "${remaining}s" docker run --rm --init --name agent --network "$NET" \
@@ -105,6 +105,14 @@ run_phase() {
   --env AGENT_TARGET --volume "$RUNNER_TEMP/agent-commands:/opt/agent-commands:ro" \
   "$IMAGE" bash "$ENTRY" > "$OUT/$5-run.json" 2> "$OUT/$5.log"
 }
+run_phase() {
+  local code=0
+  run_container "$@" || code=$?
+  if [[ "$AGENT_PROFILE" == codex && "$code" != 0 ]]; then
+    node "$TRUSTED/scripts/codex-failure.ts" "$1" "$OUT/$5.log" "$code" 2>/dev/null || true
+  fi
+  return "$code"
+}
 START_SECONDS=$SECONDS
 run_phase analysis "$OUT/empty:/work:ro" "$RUNNER_TEMP/analysis.md" "$RUNNER_TEMP/analysis-schema.json" analysis
 DECISION="$(node "$TRUSTED/scripts/requirements-cli.ts" "$OUT" "$AGENT_PROFILE" "$PROMPT_FILE")"
@@ -118,7 +126,7 @@ case "$DECISION" in
   *) exit 2 ;;
 esac
 echo "$(( $(node -p 'Date.now()') - STARTED ))" > "$OUT/duration-ms"
-if [[ $CODE -eq 124 || $CODE -eq 137 ]]; then
+if [[ $CODE -eq 124 ]]; then
   echo "Agent stopped at the shared runtime limit" | tee -a "$OUT/agent.log"
 fi
 

@@ -105,6 +105,11 @@ it('takes metrics only from the isolated proxy and runner', () => {
   expect(() => codexResult('{}', log, '123')).toThrow('Invalid Codex')
   expect(() => codexResult(result, '{"listening":8080}', '123')).toThrow('Missing proxy')
   expect(() => codexResult(result, log + '\n{"stopped":true}', '123')).toThrow('Invalid proxy')
+  const refusal = '{"refused":"budget_reservation","httpStatus":403}'
+  expect(codexResult(result, log + '\n' + refusal, '123').costUsd).toBe(0.02)
+  expect(() => codexResult(result, refusal, '123')).toThrow('Missing proxy')
+  for (const bad of [refusal.replace('403', '200'), refusal.replace('}', ',"spentUsd":9}')])
+    expect(() => codexResult(result, log + '\n' + bad, '123')).toThrow('Invalid proxy')
   expect(() => codexResult(result, log, 'NaN')).toThrow('Invalid duration')
 })
 
