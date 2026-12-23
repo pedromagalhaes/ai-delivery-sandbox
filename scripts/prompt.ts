@@ -1,5 +1,6 @@
 import { defaultAgent } from './agent-profiles.ts'
 import { clarificationGuide } from './clarification.ts'
+import { riskGuide, scopeGuide } from './scope-guide.ts'
 import schema from './result-schema.json' with { type: 'json' }
 import { targetPlan } from './targets.ts'
 import type { DeliveryTicket } from './delivery-ticket.ts'
@@ -43,6 +44,8 @@ ${verification}
 Inspect permitted target files and relevant tests before deciding. ${target.R0.length ? `R0 candidates: ${target.R0.join(', ')}.` : ''}
 R1 candidates: ${target.R1.join(', ')}. The independent gate determines risk. Candidate paths never override forbidden paths, repository rules or ticket scope. A bug fix may edit an existing component and add a focused unit test in its adjacent __tests__ directory when both paths are in scope.
 ${coverage}
+${riskGuide}
+${scopeGuide}
 Never skip required checks or weaken tests.
 
 Decide one of:
@@ -51,7 +54,7 @@ Decide one of:
 - "out_of_scope": the change itself requires a forbidden path, dependency change, new external resource, deployment, another repository or otherwise violates mandatory policy. Choose the most specific scopeReason. Use policy_required_check if the request requires bypassing a mandatory check, policy_test_integrity if it requires weakening tests, or policy_repository_rule if another explicit repository rule forbids the change. Use policy_conflict only as a last resort. Don't change any files. Explain why in plain language.
 
 ${clarificationGuide}
-Before asking, check the existing data, translations, component API and tests for an in-scope solution. A reusable translated label can avoid a new key. Never ask for permission to bypass policy. A mandatory policy violation remains out_of_scope.
+Never ask for permission to bypass policy. A mandatory policy violation remains out_of_scope.
 Set scopeReason to none unless out_of_scope and needsInfoReason to none unless needs_info.
 Only implement a valid subset if it independently meets the acceptance criteria. Explain omitted extras in "notes".
 

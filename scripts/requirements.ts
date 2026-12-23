@@ -1,5 +1,6 @@
 import type { DeliveryTicket } from './delivery-ticket.ts'
 import { clarificationGuide } from './clarification.ts'
+import { riskGuide } from './scope-guide.ts'
 import schema from './result-schema.json' with { type: 'json' }
 
 const decisions = ['ready', 'needs_info', 'out_of_scope']
@@ -17,6 +18,8 @@ Summarize the intended outcome and area in summary. In acceptance_criteria give 
 Preserve all explicit constraints. Derive only outcomes directly supported by the request, never invent defaults, copy, features or scope.
 An empty criteria array or unspecified type alone is not ambiguity. Put likely change type and suggested verification in notes.
 Use ready only for a clear, verifiable change in the selected target. A code inspection or test still to perform is not a missing requirement.
+${riskGuide}
+Do not infer a forbidden edit from the expected size or guess which files are needed. Leave repository-specific checks to implementation.
 Use needs_info for material gaps. Ask focused questions in questions.
 ${clarificationGuide}
 Use out_of_scope for a change requiring a different repository, a new dependency, an external resource, deployment or bypass of mandatory checks or policy.

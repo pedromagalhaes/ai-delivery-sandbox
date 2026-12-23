@@ -2,6 +2,8 @@
 import { expect, it } from 'vitest'
 import { deliveryTicket, type JiraIssue } from '../delivery-ticket.ts'
 import { buildPrompt } from '../prompt.ts'
+import { analysisPrompt } from '../requirements.ts'
+import policy from '../../policy/policy.json' with { type: 'json' }
 import { targetPlan } from '../targets.ts'
 
 const issue: JiraIssue = {
@@ -42,6 +44,32 @@ it.each(['codex', 'claude-code'])('assigns the NAU-6 checks and paths for %s', (
   expect(web).toContain('outside the agent after the gate: pnpm test:e2e')
   expect(web).toContain('pending in not_verified')
 })
+
+it.each(['codex', 'claude-code'])(
+  'distinguishes R2 review from a policy refusal for %s',
+  (agent) => {
+    const ticket = deliveryTicket({
+      ...issue,
+      title: 'Filter by repository',
+      description: 'Add a repository filter and show the repository in a separate column.',
+    })
+    const implementation = buildPrompt(ticket, agent).split('</ticket>')[1]!
+    for (const prompt of [analysisPrompt(ticket), implementation]) {
+      expect(prompt).toContain(
+        `More than ${policy.limits.maxFilesChanged} files or more than ${policy.limits.maxLinesChanged} changed lines`,
+      )
+      expect(prompt).toContain('draft PR for developer review')
+      expect(prompt).toContain('R2 grants no extra permissions')
+    }
+    expect(implementation).toContain('local typed label map')
+    expect(implementation).toContain('retain coverage')
+    expect(implementation).toContain('Size alone is never policy_conflict')
+    for (const code of ['type_contract', 'locale_contract', 'component_api', 'test_contract']) {
+      expect(implementation).toContain(code + ' if')
+      expect(implementation).toContain(JSON.stringify(code))
+    }
+  },
+)
 
 it('keeps embedded delimiters inside the ticket', () => {
   const prompt = buildPrompt(deliveryTicket(issue))

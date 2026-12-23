@@ -135,11 +135,29 @@ the pipeline runs `pnpm test:e2e` separately after the gate. This check is
 mandatory for publication. R1 paths in the prompt describe candidates only.
 The gate evaluates the actual diff.
 
+### R2 review and scope
+
+The [shared policy](../policy/policy.json) sets review thresholds. More than
+five files or more than 150 added and deleted lines raises an otherwise
+permitted change to R2. Size alone is no reason to refuse the request.
+R2 adds no paths to the target profile. An unlisted file still blocks
+the entire patch. Only passing changes can open a draft for developer review.
+
+For example, a filter and a new table column can involve components, a page,
+filter logic and adjacent tests. Check whether an existing translated label
+and a local typed map satisfy the component API. Verify the complete new
+column order and mobile labels while retaining the existing assertions about
+unchanged behaviour. Never bypass types, tests or repository boundaries.
+
 | Policy refusal code | Meaning |
 |---|---|
 | `policy_required_check` | The request requires bypassing a mandatory check. |
 | `policy_test_integrity` | The request requires weakening tests. |
 | `policy_repository_rule` | Another explicit repository rule forbids the change. |
+| `type_contract` | Satisfying the type contract requires a prohibited edit. |
+| `locale_contract` | Required translations cannot be provided within scope. |
+| `component_api` | The shared component API would need an out-of-scope change. |
+| `test_contract` | A protected test expectation must change to reflect the requested behaviour. |
 | `policy_conflict` | No more specific refusal code applies. |
 
 | Clarification code | Meaning |
