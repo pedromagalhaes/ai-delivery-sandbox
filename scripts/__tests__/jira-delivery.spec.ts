@@ -207,6 +207,10 @@ it('records only a bounded reason on refusals and rejects conflicting approvals'
     'policy_required_check',
     'policy_test_integrity',
     'policy_repository_rule',
+    'type_contract',
+    'locale_contract',
+    'component_api',
+    'test_contract',
   ]) {
     expect(result(reason)).toEqual({
       decision: 'out_of_scope',

@@ -40,13 +40,22 @@ export function compatibilityCases() {
   const base = { model, store: false, input: 'Reply OK.' }
   const streaming = { ...base, stream: true, reasoning: full.reasoning }
   const structured = { ...streaming, input: prompt, text }
-  const functions = { ...structured, parallel_tool_calls: false, tools: full.tools[0].tools }
+  // Only the final probe needs the full proxy descriptions.
+  const tools = full.tools[0].tools.map(
+    ({ type, name, parameters, strict }: Record<string, unknown>) => ({
+      type,
+      name,
+      parameters,
+      strict,
+    }),
+  )
+  const functions = { ...structured, parallel_tool_calls: false, tools }
   return [
     ['minimal', base],
     ['streaming', streaming],
     ['structured', structured],
     ['functions', functions],
-    ['namespace', { ...functions, tools: full.tools }],
+    ['namespace', { ...functions, tools: [{ ...full.tools[0], tools }] }],
     ['proxy', full],
   ].map(([stage, fields]) => ({
     stage,

@@ -18,6 +18,10 @@
         "policy_required_check",
         "policy_test_integrity",
         "policy_repository_rule",
+        "type_contract",
+        "locale_contract",
+        "component_api",
+        "test_contract",
         "policy_conflict"
       ]
     },

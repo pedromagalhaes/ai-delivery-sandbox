@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { evaluate, type FileChange, type Policy } from '../gate.ts'
+import { deliveryReport } from '../jira-delivery.ts'
 import {
   isTarget,
   resolveTarget,
@@ -36,6 +37,65 @@ it('classifies the NAU-6 component and new regression test as R1 without grantin
   ]
   expect(evaluate(policy, edits).level).toBe('R1')
   expect(evaluate(policy, [...edits, change('src/components/package.json')]).level).toBe('R3')
+})
+
+it('routes a repository filter, table column and adjacent tests to draft review without widening paths', () => {
+  const policy = targetPolicy('nau-web', shared)
+  const edits = [
+    change('src/composables/useRunFilters.ts', {
+      addedLines: ['return run.targetRepo === selected.value'],
+    }),
+    change('src/components/RunFilters.vue', { addedLines: ['<select v-model="repository" />'] }),
+    change('src/components/RunsTable.vue', {
+      addedLines: ['const labels = { ...t.runs.columns, target: t.run.target }'],
+    }),
+    change('src/pages/RunsPage.vue', {
+      addedLines: ['<RunFilters v-model:repository="repository" />'],
+    }),
+    change('src/components/__tests__/RunsTable.spec.ts', {
+      deletedLines: ['expect(labels).toEqual(Object.values(en.runs.columns))'],
+      addedLines: ['expect(labels).toEqual(expectedLabelsWithTarget)'],
+    }),
+    change('src/pages/__tests__/RunsPage.spec.ts', {
+      addedLines: ['expect(rowCount(wrapper)).toBe(matches.length)'],
+    }),
+  ]
+  const verdict = evaluate(policy, edits)
+  expect(verdict.level).toBe('R2')
+  expect(verdict.reasons.filter((reason) => reason.startsWith('R2'))).toEqual([
+    'R2: 6 files changed (limit 5)',
+  ])
+  const checks = Object.fromEntries(targetPlan('nau-web').checks.map((name) => [name, 'success']))
+  const report = (level: string, steps = checks) =>
+    deliveryReport('nau-web', 'implement', level, steps, 'success').outcome
+  expect(report(verdict.level!)).toBe('pr_draft')
+  expect(report(verdict.level!, { ...checks, 'test:e2e': 'failure' })).toBe('failed')
+  for (const extra of [
+    change('src/i18n/types.ts'),
+    change('src/data/types.ts'),
+    change('nau.config.yml'),
+    change('package.json'),
+    change('src/components/Remote.vue', { addedLines: ['fetch(url)'] }),
+  ]) {
+    const blocked = evaluate(policy, [...edits, extra])
+    expect(blocked.level).toBe('R3')
+    expect(report(blocked.level!)).toBe('blocked')
+  }
+})
+
+it('counts additions and deletions at the R2 boundary for the web profile', () => {
+  const policy = targetPolicy('nau-web', shared)
+  const level = (added: number) =>
+    evaluate(policy, [
+      change('src/components/RunsTable.vue', {
+        added,
+        deleted: 75,
+        addedLines: Array(added).fill('newLabel'),
+        deletedLines: Array(75).fill('oldLabel'),
+      }),
+    ]).level
+  expect(level(75)).toBe('R1')
+  expect(level(76)).toBe('R2')
 })
 
 afterEach(() => {

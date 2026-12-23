@@ -54,6 +54,9 @@ it('reserves less than ten cents across all six fixed requests', () => {
     tools: requests[3].tools,
   })
   expect(requests[5].include).toEqual(['reasoning.encrypted_content'])
+  expect(requests[5].tools[0].tools).toMatchObject(requests[3].tools)
+  expect(requests[5].tools[0].tools[0].description).toBeTruthy()
+  expect(requests[5].text.format.schema.properties.scopeReason.enum).toContain('type_contract')
   expect(requests[5].input.map((m: { role: string }) => m.role)).toEqual(['developer', 'user'])
 })
 
