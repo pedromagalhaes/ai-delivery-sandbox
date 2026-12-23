@@ -43,11 +43,21 @@ it.each(['claude-code', 'codex'])(
     const prompt = buildPrompt(ticket, agent).split('</ticket>')[1]!
     expect(prompt).toContain('R0 candidates: src/i18n/en.json, src/i18n/pt.json')
     expect(prompt.includes('replace_text')).toBe(agent === 'codex')
-    expect(prompt).toContain('existing tests already exercise the localized value')
+    expect(prompt).toContain('reuse tests only when AGENTS.md permits it')
+    expect(prompt).toContain('each changed key must be asserted in the affected UI state')
+    expect(prompt).toContain('Verify every changed value in both locales')
+    expect(prompt).toContain(
+      'implement without changing tests and cite the test path and assertion',
+    )
+    expect(prompt).toContain('choose needs_info before editing')
+    expect(prompt).toContain('The independent gate determines risk')
     expect(prompt).toMatch(/"needs_info": .*contradictory criteria/)
     expect(prompt).toMatch(/"scopeReason": "none" .*"wrong_repository".*"policy_conflict"/)
-    expect(buildPrompt({ ...ticket, requestedTarget: 'nau-lib-core' }, agent)).not.toContain(
-      'src/i18n/en.json',
-    )
+    for (const requestedTarget of ['nau-lib-core', 'nau-lib-ui']) {
+      const other = buildPrompt({ ...ticket, requestedTarget }, agent).split('</ticket>')[1]!
+      expect(other).not.toContain('src/i18n/en.json')
+      expect(other).not.toContain('implement without changing tests')
+      expect(other).toContain('Never skip required checks or weaken tests')
+    }
   },
 )

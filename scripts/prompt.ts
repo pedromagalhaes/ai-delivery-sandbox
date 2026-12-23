@@ -9,6 +9,10 @@ export function buildPrompt(ticket: DeliveryTicket, agent: string = defaultAgent
   const target = targetPlan(ticket.requestedTarget ?? '')
   const scope = `Work only in ${target.repository}. Use the approved ${target.stack} / ${target.profile} profile. Never edit nau.config.yml. For implementation, run each check separately: ${target.agentCommands.join(', ')}.`
   const codex = agent === 'codex'
+  const coverage =
+    target.profile === 'web' && target.R0.length
+      ? 'For R0 copy-only edits to existing string values in the listed locale files, reuse tests only when AGENTS.md permits it. Preserve keys, placeholders, markup, links and behaviour. Verify every changed value in both locales. Read the actual tests: each changed key must be asserted in the affected UI state. Key parity alone or a claim in the ticket is insufficient. With sufficient permitted coverage, implement without changing tests and cite the test path and assertion in notes. A restriction to locale files then causes no policy_conflict. If a necessary test change is forbidden by the ticket, choose needs_info before editing.'
+      : ''
   const edit = codex
     ? 'Use only the nau list, read, replace_text, write and check tools. Paths are relative to the project root. Use list with . for the root. Read the file first. For existing files use replace_text with the exact unique before and after text. For JSON include the key and value in the match. If refused, reread and refine the match. Reserve write for new files. Run checks individually with check.'
     : 'Change files with the Edit and Write tools.'
@@ -29,7 +33,8 @@ ${JSON.stringify(ticket, null, 2).replaceAll('<', '\\u003c')}
 
 ${scope}
 Inspect permitted target files and relevant tests before deciding. ${target.R0.length ? `R0 candidates: ${target.R0.join(', ')}. The independent gate determines risk.` : ''}
-For copy-only edits, check whether existing tests already exercise the localized value. Reuse that coverage only if sufficient and permitted by AGENTS.md. Never skip required checks or weaken tests.
+${coverage}
+Never skip required checks or weaken tests.
 
 Decide one of:
 - "implement": the request is clear, fits AGENTS.md and needs no forbidden path. Make the smallest change that does it, in every locale, with a unit test for bug fixes. Run the approved checks and fix what fails within scope.
