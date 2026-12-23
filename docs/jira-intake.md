@@ -1,5 +1,7 @@
 # Jira intake in GitHub Actions
 
+The examples below use the [NAU platform defaults](platform.md). Use your configured Jira project, statuses, field names, targets and controller branch in the form and automation rule.
+
 The [read-only workflow](../.github/workflows/jira-intake.yml) accepts a ticket key
 through GitHub Actions. It reads the ticket directly from Jira Cloud REST v3,
 checks the returned key and project, resolves the three custom fields by name

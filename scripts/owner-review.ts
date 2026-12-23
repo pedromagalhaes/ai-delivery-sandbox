@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+import { platform } from './platform.ts'
 
 type Author = { user: { login: string } }
 type Pull = Author & { head: { sha: string } }
@@ -26,12 +27,12 @@ function pages<T>(endpoint: string): T[] {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const repo = process.env.GITHUB_REPOSITORY
-  if (!repo) throw new Error('Missing repository')
-  const owner = repo.split('/')[0]
+  if (repo !== platform.repository) throw new Error('Missing repository')
+  const owner = platform.operator
   const api = 'repos/' + repo
   const results = new Map<string, boolean>()
   for (const pr of pages<Pull & { number: number }>(
-    api + '/pulls?state=open&base=main&per_page=100',
+    api + '/pulls?state=open&base=' + platform.defaultBranch + '&per_page=100',
   )) {
     const reviews =
       pr.user.login === owner

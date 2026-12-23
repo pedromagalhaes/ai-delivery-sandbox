@@ -11,7 +11,7 @@ model and provider. Agent choice is independent of the [stack](stack-profiles.md
 ## Select one agent
 
 In **Jira target delivery**, choose **project** to respect the pinned
-`nau.config.yml`. Omitting `agent` selects Codex with OpenAI. The owner can override
+`nau.config.yml`. Omitting `agent` selects the [platform default](platform.md), Codex with OpenAI for NAU. The platform allowlist applies to the target declaration and manual selections. The owner can override
 the choice for one run with **codex** or **claude-code**. Start in **access**
 mode. It checks the target, profile and GitHub App without contacting Jira
 or either model provider. To opt into Claude Code for a project, use this example.

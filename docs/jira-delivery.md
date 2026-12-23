@@ -1,5 +1,7 @@
 # Manual Jira delivery
 
+These examples use the [NAU platform defaults](platform.md). For another installation, substitute its operator, branch, project key, status names, App and target. The target input is an exact registered name. The controller rejects unknown targets before requesting App access.
+
 [Jira intake](jira-intake.md) remains read-only. Moving a ticket to Ready for AI
 does not start a model. [Jira target delivery](../.github/workflows/jira-delivery.yml)
 is a separate owner dispatch on the sandbox main branch. Use fictional data only.
@@ -47,7 +49,7 @@ checks. The following steps are only for an explicitly approved paid run.
    Dispatch **deliver** with the same key, ID and target. Confirm `public_demo`
    only for fictional requests whose changes may be disclosed publicly.
    The workflow checks this before reserving the approval. The proxy uses a
-   USD 1 budget per run. Claude Code also applies its own CLI limit.
+   configured per-run budget (USD 1 for NAU). Claude Code also applies its own CLI limit.
    Metering can lag an in-flight request.
 3. The workflow checks the latest status transition, actor and unchanged
    timestamp. It creates `approvals/<key>-<id>.json` on the sandbox run-log

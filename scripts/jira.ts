@@ -1,4 +1,12 @@
 import { isTarget } from './targets.ts'
+import { platform } from './platform.ts'
+
+export function validKey(key: string) {
+  return (
+    key.startsWith(platform.jira.project + '-') &&
+    /^[1-9]\d{0,9}$/.test(key.slice(platform.jira.project.length + 1))
+  )
+}
 
 type ObjectValue = Record<string, unknown>
 
@@ -28,11 +36,12 @@ export function parseJiraIssue(data: unknown, key: string, fromTransition: boole
   const issue = object(data)
   const fields = object(issue.fields)
   const names = object(issue.names)
-  if (issue.key !== key || object(fields.project).key !== 'NAU') {
+  if (!validKey(key) || issue.key !== key || object(fields.project).key !== platform.jira.project) {
     throw new Error('Jira issue or project mismatch')
   }
   const status = required(object(fields.status).name, 'status')
-  if (fromTransition && status !== 'Ready for AI') throw new Error('Unexpected Jira status')
+  if (fromTransition && status !== platform.jira.triggerStatus)
+    throw new Error('Unexpected Jira status')
 
   function custom(name: string) {
     const ids = Object.keys(fields).filter(
@@ -42,25 +51,28 @@ export function parseJiraIssue(data: unknown, key: string, fromTransition: boole
     return fields[ids[0]!]
   }
 
-  const target = custom('Target repository')
-  const repo = target == null ? null : required(object(target).value, 'Target repository')
-  if (repo && repo !== 'Not sure' && !isTarget(repo)) {
+  const target = custom(platform.jira.targetField)
+  const repo = target == null ? null : required(object(target).value, platform.jira.targetField)
+  if (repo && repo !== platform.jira.unknownTarget && !isTarget(repo)) {
     throw new Error('Unknown target repository')
   }
-  const criteria = required(plainText(custom('Acceptance criteria')), 'Acceptance criteria')
+  const criteria = required(
+    plainText(custom(platform.jira.criteriaField)),
+    platform.jira.criteriaField,
+  )
   return {
     source: 'jira' as const,
     key,
     status,
     title: required(fields.summary, 'summary'),
     description: required(plainText(fields.description), 'description'),
-    requestType: required(object(custom('Request type')).value, 'Request type'),
+    requestType: required(object(custom(platform.jira.typeField)).value, platform.jira.typeField),
     acceptanceCriteria: criteria
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean),
     requestedTarget: repo,
-    targetRepository: repo === 'Not sure' ? null : repo,
+    targetRepository: repo === platform.jira.unknownTarget ? null : repo,
     updated: required(fields.updated, 'updated'),
   }
 }
@@ -72,7 +84,7 @@ async function jiraGet(
   cloudId: string,
   authorization: string,
 ) {
-  if (!/^NAU-[1-9]\d{0,9}$/.test(key)) throw new Error('Invalid NAU key')
+  if (!validKey(key)) throw new Error('Invalid Jira key')
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(cloudId))
     throw new Error('Invalid Jira cloud ID')
   const url = new URL(`https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3/issue/${key}`)
@@ -127,10 +139,10 @@ export async function latestJiraChange(key: string, cloudId: string, authorizati
   const statuses = change.items.map(object).filter((item) => item.fieldId === 'status')
   if (
     statuses.length !== 1 ||
-    statuses[0]?.fromString !== 'To Do' ||
-    statuses[0]?.['toString'] !== 'Ready for AI'
+    statuses[0]?.fromString !== platform.jira.fromStatus ||
+    statuses[0]?.['toString'] !== platform.jira.triggerStatus
   ) {
-    throw new Error('Expected a fresh To Do to Ready for AI transition')
+    throw new Error('Expected a fresh configured status transition')
   }
   return {
     id: required(change.id, 'change ID'),

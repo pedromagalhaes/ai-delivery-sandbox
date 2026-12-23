@@ -13,7 +13,7 @@ This repository holds the delivery pipeline: workflows, scripts and risk policie
 | [Jira Cloud](docs/jira-intake.md) | Moving a request from **To Do** to **Ready for AI** starts a [read-only workflow](.github/workflows/jira-intake.yml). | For a fresh, approved transition with an explicit target, Actions prepares a prompt and checks the selected repository at a pinned commit. No agent runs and no PR opens. |
 | [Jira target delivery](docs/jira-delivery.md) | The owner manually checks App access or selects a freshly approved transition for delivery. | Access is the default. Delivery requires a separate approval variable. It can open a PR in one selected NAU repository. |
 
-Each target declares its [stack profile](docs/stack-profiles.md) in `nau.config.yml`. The [registry](policy/targets.json) approves Vue for the three current targets. React profiles use the same Node.js and pnpm runner and are covered by fixtures. Automatic discovery for **Not sure** is planned.
+Each target declares its [stack profile](docs/stack-profiles.md) in `nau.config.yml`. The [controller configuration](nau.platform.yml) approves Vue for the three current targets. See [setting up a client](docs/platform.md) for the GitHub, Jira, agent, budget and repository settings. React profiles use the same Node.js and pnpm runner and are covered by fixtures. Automatic discovery for **Not sure** is planned.
 
 The [agent profiles](docs/agent-profiles.md) default to Codex with OpenAI. Claude Code is available explicitly with its own provider proxy and approval.
 

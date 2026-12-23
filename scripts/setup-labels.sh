@@ -3,11 +3,7 @@
 set -euo pipefail
 
 REPO="${1:-}"
-case "$REPO" in
-  pedromagalhaes/nau-web|pedromagalhaes/nau-lib-ui|pedromagalhaes/nau-lib-core) ;;
-  *) echo "Unknown repository" >&2; exit 2 ;;
-esac
-[[ "$(gh api user --jq .login)" == pedromagalhaes ]] || exit 2
+node "$(dirname "$0")/platform-cli.ts" labels "$REPO" "$(gh api user --jq .login)"
 
 label() { gh label create "$1" --repo "$REPO" --color "$2" --description "$3" --force; }
 

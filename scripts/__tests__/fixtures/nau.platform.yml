@@ -1,0 +1,28 @@
+version: 1
+github:
+  organisation: pedromagalhaes
+  controller: ai-delivery-sandbox
+  defaultBranch: main
+  operator: pedromagalhaes
+  appSlug: nau-delivery-agent
+jira:
+  project: NAU
+  fromStatus: To Do
+  triggerStatus: Ready for AI
+  targetField: Target repository
+  criteriaField: Acceptance criteria
+  typeField: Request type
+  unknownTarget: Not sure
+agent:
+  default: codex
+  allowed: [codex, claude-code]
+budget:
+  perRunUsd: 1
+security:
+  humanReview: true
+  automaticMerge: false
+  networkIsolation: true
+repositories:
+  nau-web: vue/web
+  nau-lib-ui: vue/ui
+  nau-lib-core: vue/core

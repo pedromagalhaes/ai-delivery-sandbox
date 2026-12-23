@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       issue_key:
-        description: NAU ticket key
+        description: Jira ticket key
         required: true
         type: string
       mode:
-        description: Preview any status or check a Ready for AI transition
+        description: Preview any status or check the configured approval transition
         required: true
         type: choice
         options:
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   intake:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -40,6 +40,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+      - run: node scripts/platform-cli.ts intake
       - name: Read and validate Jira ticket
         id: intake
         run: node scripts/jira-cli.ts

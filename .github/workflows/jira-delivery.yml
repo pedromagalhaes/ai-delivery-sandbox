@@ -5,11 +5,10 @@ on:
     inputs:
       target:
         description: Explicit target repository
-        type: choice
-        options: [nau-web, nau-lib-ui, nau-lib-core]
+        type: string
         required: true
       agent:
-        description: Agent override (project defaults to Codex with OpenAI unless configured)
+        description: Agent override (project uses the approved configuration)
         type: choice
         options: [project, codex, claude-code]
         default: project
@@ -45,11 +44,14 @@ env:
 
 jobs:
   access:
-    if: github.repository == 'pedromagalhaes/ai-delivery-sandbox' && github.ref == 'refs/heads/main' && github.actor == 'pedromagalhaes' && github.run_attempt == 1
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       repository: ${{ steps.pin.outputs.repository }}
+      target: ${{ steps.pin.outputs.target }}
+      app: ${{ steps.pin.outputs.app }}
+      budget: ${{ steps.pin.outputs.budget }}
       sha: ${{ steps.pin.outputs.sha }}
       checks: ${{ steps.profile.outputs.checks }}
       baseline: ${{ steps.profile.outputs.baseline }}
@@ -95,10 +97,10 @@ jobs:
         with:
           client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
-          owner: pedromagalhaes
+          owner: ${{ github.repository_owner }}
           repositories: |
-            ai-delivery-sandbox
-            ${{ inputs.target }}
+            ${{ github.event.repository.name }}
+            ${{ steps.pin.outputs.target }}
           permission-contents: read
           permission-pull-requests: read
       - name: Verify the App installation and target protections
@@ -106,12 +108,14 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           SLUG: ${{ steps.app.outputs.app-slug }}
           REPO: ${{ steps.pin.outputs.repository }}
+          BASE_BRANCH: ${{ steps.pin.outputs.branch }}
+          EXPECTED_APP: ${{ steps.pin.outputs.app }}
         run: |
           set -euo pipefail
-          test "$SLUG" = nau-delivery-agent
+          test "$SLUG" = "$EXPECTED_APP"
           gh api installation/repositories | jq -e --arg target "$REPO" --arg sandbox "$GITHUB_REPOSITORY" \
             '([.repositories[].full_name] | sort) == ([$sandbox, $target] | sort)'
-          gh api "repos/$REPO/branches/main" | jq -e '.protected == true'
+          gh api "repos/$REPO/branches/$BASE_BRANCH" | jq -e '.protected == true'
           gh api "repos/$GITHUB_REPOSITORY/branches/run-log" | jq -e '.protected == true'
           for level in R0 R1 R2 R3; do
             gh api "repos/$REPO/labels/risk:$level" --silent
@@ -122,8 +126,8 @@ jobs:
         with:
           client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
-          owner: pedromagalhaes
-          repositories: ai-delivery-sandbox
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
           permission-contents: write
       - name: Reserve the exact approval before spending
         if: inputs.mode == 'deliver'
@@ -200,8 +204,8 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ needs.access.outputs.agent == 'claude-code' && secrets.ANTHROPIC_API_KEY || '' }}
           OPENAI_API_KEY: ${{ needs.access.outputs.agent == 'codex' && secrets.OPENAI_API_KEY || '' }}
-          AGENT_MAX_BUDGET_USD: '1'
-          AGENT_PROXY_MAX_USD: '1'
+          AGENT_MAX_BUDGET_USD: ${{ needs.access.outputs.budget }}
+          AGENT_PROXY_MAX_USD: ${{ needs.access.outputs.budget }}
           TRUSTED: ${{ github.workspace }}/pipeline
           AGENT_CLI_DIR: ${{ runner.temp }}/agent-cli
           PNPM_DIR: ${{ runner.temp }}/pnpm
@@ -400,7 +404,7 @@ jobs:
           artifact-ids: ${{ needs.agent.outputs.artifact }}
           merge-multiple: true
           path: ${{ runner.temp }}/patch
-      - name: Check approval and main again before writing
+      - name: Check approval and target branch again before writing
         if: startsWith(steps.report.outputs.outcome, 'pr')
         env:
           JIRA_CLOUD_ID: ${{ vars.JIRA_CLOUD_ID }}
@@ -414,15 +418,16 @@ jobs:
         with:
           client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
-          owner: pedromagalhaes
-          repositories: ai-delivery-sandbox
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
           permission-contents: write
       - name: Resolve verified App identity
         env:
           GH_TOKEN: ${{ steps.log.outputs.token }}
           SLUG: ${{ steps.log.outputs.app-slug }}
+          EXPECTED_APP: ${{ needs.access.outputs.app }}
         run: |
-          test "$SLUG" = nau-delivery-agent
+          test "$SLUG" = "$EXPECTED_APP"
           id="$(gh api "/users/${SLUG}%5Bbot%5D" --jq .id)"
           echo "BOT_NAME=${SLUG}[bot]" >> "$GITHUB_ENV"
           echo "BOT_EMAIL=${id}+${SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_ENV"
@@ -432,8 +437,8 @@ jobs:
         with:
           client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
           private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
-          owner: pedromagalhaes
-          repositories: ${{ inputs.target }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ needs.access.outputs.target }}
           permission-contents: write
           permission-pull-requests: write
       - name: Open a new target pull request

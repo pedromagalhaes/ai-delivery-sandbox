@@ -1,3 +1,5 @@
+import { platform } from './platform.ts'
+
 const profiles = {
   'claude-code': {
     model: 'claude-haiku-5-5',
@@ -7,10 +9,11 @@ const profiles = {
   codex: { model: 'gpt-5.3-codex', provider: 'openai', package: '@openai/codex@0.179.0' },
 }
 
-export const defaultAgent = 'codex'
+export const defaultAgent = platform.defaultAgent
 
 export function agentProfile(name: string = defaultAgent) {
-  if (!Object.hasOwn(profiles, name)) throw new Error('Unsupported agent')
+  if (!platform.allowed.includes(name) || !Object.hasOwn(profiles, name))
+    throw new Error('Unsupported agent')
   return { name, ...profiles[name as keyof typeof profiles] }
 }
 

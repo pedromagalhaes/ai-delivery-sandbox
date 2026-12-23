@@ -26,6 +26,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: node scripts/platform-cli.ts validate
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm type-check

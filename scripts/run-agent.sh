@@ -26,7 +26,7 @@ docker pull --quiet "$IMAGE" >/dev/null
 # An internal network has no route out; only the proxy is also on the default bridge.
 docker network create --internal "$NET" >/dev/null
 
-case "${AGENT_PROFILE:-codex}" in
+case "${AGENT_PROFILE:?}" in
   claude-code)
     PROXY_CLI=model-proxy-cli.ts
     KEY_NAME=ANTHROPIC_API_KEY
@@ -51,13 +51,15 @@ case "${AGENT_PROFILE:-codex}" in
     ;;
   *) exit 2 ;;
 esac
-PROXY_MAX_USD="${AGENT_PROXY_MAX_USD:-$(awk -v b="$AGENT_MAX_BUDGET_USD" 'BEGIN { print b * 1.5 }')}"
+PROXY_MAX_USD="${AGENT_PROXY_MAX_USD:-$AGENT_MAX_BUDGET_USD}"
+[[ "$PROXY_MAX_USD" == "$AGENT_MAX_BUDGET_USD" ]] || exit 2
 
 docker run --detach --name model-proxy --network bridge \
   --env "$KEY_NAME" \
   --env ALLOWED_MODELS="$AGENT_MODEL" \
   --env MAX_REQUESTS="${AGENT_MAX_REQUESTS:-400}" \
   --env MAX_USD="$PROXY_MAX_USD" \
+  --volume "$TRUSTED/nau.platform.yml:/nau.platform.yml:ro" \
   --volume "$TRUSTED/scripts:/proxy:ro" \
   --user node --read-only --cap-drop ALL --security-opt no-new-privileges \
   "$IMAGE" node "/proxy/$PROXY_CLI" >/dev/null
