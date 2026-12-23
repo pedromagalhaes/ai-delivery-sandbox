@@ -1,0 +1,31 @@
+name: Codex compatibility
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Approve one synthetic test with a USD 0.10 total budget
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: codex-compatibility
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'pedromagalhaes/ai-delivery-sandbox' && github.ref == 'refs/heads/main' && github.actor == 'pedromagalhaes' && github.run_attempt == 1 && inputs.confirm
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Check synthetic Responses API requests
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node scripts/codex-compatibility-cli.ts

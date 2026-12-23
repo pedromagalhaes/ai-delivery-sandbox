@@ -88,3 +88,18 @@ and `response_error`. Only allowlisted codes or reasons appear in `reason`.
 All other values become `unknown`. Any of these events stops the run, even
 if the stream also reports usage. Success requires a single
 `response.completed` event with valid usage.
+
+### Manual compatibility check
+
+The owner can dispatch **Codex compatibility** on main with explicit confirmation.
+One run makes up to six synthetic Responses requests in order. It starts with
+a plain request, then tests streaming with low reasoning effort, structured
+output, flat functions, namespaced functions and a proxy-built message payload.
+It checks request acceptance and usage accounting. It never executes a tool,
+reads Jira, checks out a target or starts a delivery.
+
+Each request allows 512 output tokens. Before sending, the check adds an input
+estimate (request bytes plus 4096 tokens) and the maximum output cost to the
+reported spend. It stops before exceeding the USD 0.10 estimated run budget,
+on missing usage or on the first failure. No retries or workflow reruns are
+allowed. A failed request may still incur charges without reporting usage.
