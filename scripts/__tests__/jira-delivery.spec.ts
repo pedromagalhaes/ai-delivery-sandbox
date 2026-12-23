@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { authorize, claimOnce, publicResult, deliveryReport } from '../jira-delivery.ts'
+import {
+  authorize,
+  claimOnce,
+  publicResult,
+  deliveryReport,
+  reservationReceipt,
+  publicationTime,
+} from '../jira-delivery.ts'
 import { targetPlan } from '../targets.ts'
 
 const ticket = {
@@ -282,4 +289,63 @@ it('exposes the read-only workflow token only to revision lookups', () => {
   ])
   for (const step of steps) expect(step).toContain('          GITHUB_TOKEN: ${{ github.token }}')
   expect(readFileSync('scripts/run-agent.sh', 'utf8')).not.toMatch(/GITHUB_TOKEN|GH_TOKEN/)
+})
+
+const binding = { runId: '12345', baseSha: sha, approval: enabled, revision: ticket.updated }
+const minute = 60_000
+const reserved = Date.parse(ticket.updated) + 5 * minute
+const receipt = reservationReceipt(binding, reserved)
+
+it('keeps the start window short and permits completion only for a timely reservation', () => {
+  const start = Date.parse(ticket.updated)
+  const check = (time: number) =>
+    authorize(ticket, change, 'reviewer', 'nau-web', '123', enabled, time)
+  expect(check(start + 15 * minute).claim).toBe(claim)
+  expect(() => check(start + 15 * minute + 1)).toThrow('Stale Jira transition')
+  const finish = reserved + 30 * minute
+  expect(check(publicationTime(receipt, binding, finish)).claim).toBe(claim)
+  expect(() => publicationTime(receipt, binding, finish + 1)).toThrow('expired')
+  expect(() => publicationTime(receipt, binding, reserved - 1)).toThrow('expired')
+  const late = reservationReceipt(binding, start + 16 * minute)
+  expect(() => check(publicationTime(late, binding, finish))).toThrow('Stale Jira transition')
+  expect(receipt).not.toContain('Private')
+})
+
+it.each([
+  { runId: '12346' },
+  { baseSha: 'b'.repeat(40) },
+  { approval: claudeApproval },
+  { approval: 'NAU-4:124:nau-web:codex' },
+  { approval: 'NAU-4:123:nau-lib-ui:codex' },
+  { revision: '2026-12-21T11:01:00Z' },
+])('rejects a reservation from another run or revision %j', (override) => {
+  expect(() => publicationTime(receipt, { ...binding, ...override }, reserved)).toThrow('mismatch')
+})
+
+it.each(['', 'null', '{}', 'invalid', receipt.replace(String(reserved), 'null')])(
+  'rejects invalid reservation %s',
+  (bad) => {
+    expect(() => publicationTime(bad, binding, reserved)).toThrow('Invalid delivery reservation')
+  },
+)
+
+it('rejects changed Jira data even within the publication window', () => {
+  const time = publicationTime(receipt, binding, reserved + 20 * minute)
+  const check = (issue: typeof ticket, event: typeof change) =>
+    authorize(issue, event, 'reviewer', 'nau-web', '123', enabled, time)
+  expect(() => check({ ...ticket, status: 'To Do' }, change)).toThrow('current revision')
+  expect(() => check({ ...ticket, updated: '2026-12-21T11:01:00Z' }, change)).toThrow(
+    'current revision',
+  )
+  expect(() => check(ticket, { ...change, actor: 'other' })).toThrow('Unapproved')
+  expect(() => check(ticket, { ...change, id: '124' })).toThrow('approval mismatch')
+})
+
+it('passes the reservation directly from access to the final recheck only', () => {
+  const workflow = readFileSync('.github/workflows/jira-delivery.yml', 'utf8')
+  expect(workflow).toContain('reservation: ${{ steps.reserve.outputs.reservation }}')
+  expect(workflow.match(/RESERVATION:/g)).toHaveLength(1)
+  expect(workflow).toContain(
+    'RESERVATION: ${{ needs.access.outputs.reservation }}\n        run: node pipeline/scripts/jira-delivery-cli.ts recheck',
+  )
 })

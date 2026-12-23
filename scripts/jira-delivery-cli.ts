@@ -3,7 +3,15 @@ import { clarificationDiagnostic } from './clarification.ts'
 import { analysisSchema } from './requirements.ts'
 import { agentProfile } from './agent-profiles.ts'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { authorize, claimOnce, deliveryReport, publicResult, sandbox } from './jira-delivery.ts'
+import {
+  authorize,
+  claimOnce,
+  reservationReceipt,
+  publicationTime,
+  deliveryReport,
+  publicResult,
+  sandbox,
+} from './jira-delivery.ts'
 import { readJiraIssue, latestJiraChange } from './jira.ts'
 import { resolveTarget, targetPlan, verifyTargetRevision } from './targets.ts'
 import { platform, verifyController } from './platform.ts'
@@ -39,19 +47,30 @@ if (mode === 'pin') {
     Buffer.from(required('JIRA_EMAIL') + ':' + required('JIRA_API_TOKEN')).toString('base64')
   const ticket = await readJiraIssue(key, true, cloud, auth)
   const change = await latestJiraChange(key, cloud, auth)
+  const sha = required('BASE_SHA')
+  await verifyTargetRevision(target, required('GITHUB_TOKEN'), sha)
+  const now = Date.now()
+  const binding = {
+    runId: required('GITHUB_RUN_ID'),
+    baseSha: sha,
+    approval: required('DELIVERY_APPROVAL'),
+    revision: ticket.updated,
+  }
   const approval = authorize(
     ticket,
     change,
     required('JIRA_APPROVER_ID'),
     target,
     required('CHANGE_ID'),
-    required('DELIVERY_APPROVAL'),
-    Date.now(),
+    binding.approval,
+    mode === 'recheck' ? publicationTime(required('RESERVATION'), binding, now) : now,
     agentProfile(required('AGENT_PROFILE')).name,
   )
-  const sha = required('BASE_SHA')
-  await verifyTargetRevision(target, required('GITHUB_TOKEN'), sha)
-  if (mode === 'claim') await claimOnce(approval.claim, required('GH_TOKEN'), sha)
+  if (mode === 'claim') {
+    const receipt = reservationReceipt(binding, now)
+    await claimOnce(approval.claim, required('GH_TOKEN'), sha)
+    output('reservation', receipt)
+  }
   if (mode === 'prepare') {
     writeFileSync(temp + '/analysis.md', approval.analysis, { mode: 0o600, flag: 'wx' })
     writeFileSync(temp + '/analysis-schema.json', JSON.stringify(analysisSchema), { flag: 'wx' })

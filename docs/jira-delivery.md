@@ -95,7 +95,15 @@ checks. The following steps are only for an explicitly approved paid run.
    branch without supplying an update SHA. Only HTTP 201 permits the next job.
    A failed attempt consumes that approval. Never delete or reuse the claim.
 4. The workflow checks the same approval and target main SHA before the
-   agent and before PR creation. The 15-minute window applies at each check.
+   agent and before PR creation. Reservation and agent preparation each
+   require a transition at most 15 minutes old. Only a successful reservation
+   emits a receipt from the trusted access job. Publication must start its
+   final authorization check within 30 minutes of reservation, including
+   queue and test time. The receipt belongs to the same workflow run, target
+   commit, ticket revision, transition and agent. The controller checks
+   that the transition was fresh at reservation and still matches Jira,
+   including the configured approver. A missing receipt fails closed.
+   The separate 15-minute agent runtime and spending limits are unchanged.
    If a check fails, inspect the run and request a new transition. Re-running
    a workflow attempt cannot start delivery. Clear the variable after the run.
 
