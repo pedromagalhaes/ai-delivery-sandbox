@@ -63,6 +63,110 @@ it('reads NAU-4 in preview mode using the scoped Jira endpoint', async () => {
   expect(options.redirect).toBe('error')
 })
 
+function fromDescription(description: unknown, legacy?: unknown) {
+  const fields: Record<string, unknown> = { ...issue.fields, description }
+  if (legacy === undefined) delete fields.customfield_11
+  else fields.customfield_11 = legacy
+  return parseJiraIssue({ ...issue, fields }, issue.key, false)
+}
+
+it('separates Jira list criteria from context and subsequent design notes', () => {
+  const bold = (text: string) => ({
+    type: 'paragraph',
+    content: [{ type: 'text', text, marks: [{ type: 'strong' }] }],
+  })
+  const description = {
+    type: 'doc',
+    content: [
+      bold('Context:'),
+      paragraph('Explain the platform.'),
+      bold('Acceptance criteria:'),
+      ...issue.fields.customfield_11.content,
+      bold('Design notes'),
+      paragraph('Use the existing layout.'),
+      { type: 'inlineCard', attrs: { url: 'https://example.org/private' } },
+      { type: 'mediaSingle', content: [{ type: 'media', attrs: { id: 'private' } }] },
+      {
+        type: 'table',
+        content: [
+          { type: 'tableRow', content: [{ type: 'tableCell', content: [paragraph('Label')] }] },
+        ],
+      },
+    ],
+  }
+  expect(fromDescription(description)).toMatchObject({
+    acceptanceCriteria: criteria,
+    description: 'Context:\nExplain the platform.\nDesign notes\nUse the existing layout.\nLabel',
+  })
+})
+
+it('reads Portuguese headings and inline code in numbered Jira lists', () => {
+  expect(
+    fromDescription(
+      {
+        type: 'doc',
+        content: [
+          paragraph('Atualizar o texto.'),
+          { ...paragraph('Critérios de aceitação'), type: 'heading' },
+          {
+            type: 'orderedList',
+            content: [
+              {
+                type: 'listItem',
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      { type: 'text', text: 'Manter ' },
+                      { type: 'text', text: 'runs.empty', marks: [{ type: 'code' }] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          { ...paragraph('Notas'), type: 'heading' },
+          paragraph('Sem alterações visuais.'),
+        ],
+      },
+      null,
+    ).acceptanceCriteria,
+  ).toEqual(['Manter runs.empty'])
+})
+
+it('accepts matching sources and rejects empty, duplicate or conflicting sections', () => {
+  const text = 'Context\nAcceptance criteria:\n- Keep layout.\n- Update text.\nNotes:\nReference.'
+  expect(fromDescription(text, 'Keep layout.\nUpdate text.').acceptanceCriteria).toEqual([
+    'Keep layout.',
+    'Update text.',
+  ])
+  expect(() => fromDescription(text, 'Other')).toThrow('Conflicting')
+  expect(() => fromDescription(text + '\nAcceptance criteria:')).toThrow('Duplicate')
+  expect(() => fromDescription('Context\nAcceptance criteria:')).toThrow('Missing')
+  expect(fromDescription('Context\n- Unrelated list').acceptanceCriteria).toEqual([])
+  expect(
+    fromDescription({
+      type: 'doc',
+      content: [
+        paragraph('Context'),
+        { ...paragraph('Acceptance criteria:\nExample'), type: 'codeBlock' },
+      ],
+    }).acceptanceCriteria,
+  ).toEqual([])
+})
+
+it('preserves prose without a request type or dedicated criteria field', () => {
+  const description = 'Quero filtrar por agente e limpar o filtro ao repor a pesquisa.'
+  const fields = { ...issue.fields, description, customfield_10: null, customfield_11: null }
+  expect(parseJiraIssue({ ...issue, fields }, issue.key, false)).toMatchObject({
+    description,
+    acceptanceCriteria: [],
+    requestType: 'Unspecified',
+    requestedTarget: 'nau-web',
+  })
+  expect(() => fromDescription('  ')).toThrow('description')
+})
+
 it('requires Ready for AI for transition requests', () => {
   expect(() => parseJiraIssue(issue, 'NAU-4', true)).toThrow('status')
   const ready = structuredClone(issue)

@@ -33,11 +33,35 @@ can differ between sites. Use the NAU project and a fictional ticket.
 | Field | Expected value |
 |---|---|
 | Summary and Description | Non-empty title and description |
-| Request type | Single selection, for example Content update |
-| Acceptance criteria | Multiline text or a list. The reader counts non-empty lines. |
+| Request type | Optional single selection, for example Content update |
+| Acceptance criteria | Optional legacy field |
 | Target repository | Single selection of `nau-web`, `nau-lib-ui`, `nau-lib-core` or `Not sure`. An empty selection is allowed. |
 
-The reader rejects missing or ambiguous custom field definitions. It preserves
+Free text is enough. For example, “Let me filter runs by agent and clear
+that filter when I reset the others.” Preview counts explicit criteria only.
+Zero is valid. [Requirements analysis](jira-delivery.md#ai-requirements-analysis)
+interprets the request during an approved delivery. Jira administrators
+control which fields the form itself requires.
+
+For longer descriptions, an optional structure is:
+
+**Context:** Visitors need a way to recover when no runs match their filters.
+
+**Acceptance criteria:**
+
+- Suggest clearing the filters in the empty state.
+- Keep the existing reset action and layout.
+
+Use a standalone **Acceptance criteria** or **Critérios de aceitação** heading
+with an optional colon, followed by a list or one criterion per line. Start
+later sections with a Jira heading or a standalone bold title. Their text
+stays in the context. The reader does not retrieve images or linked pages.
+
+The legacy field can be absent or empty. Without a criteria section, the
+reader uses the legacy field. If both are filled, the criteria must match
+in order. Empty or repeated sections stop intake.
+
+The reader rejects missing required fields or ambiguous field definitions. It preserves
 the requested choice even when no repository is resolved. An empty field
 reports `missing target` and **Not sure** reports `discovery pending` in a dry run.
 

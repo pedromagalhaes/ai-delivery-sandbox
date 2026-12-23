@@ -29,7 +29,8 @@ const auth = 'Basic ' + Buffer.from(JIRA_EMAIL + ':' + JIRA_API_TOKEN).toString(
 const ticket = await readJiraIssue(JIRA_KEY, JIRA_MODE === 'transition', JIRA_CLOUD_ID, auth)
 console.log('Jira issue validated (read only).')
 console.log('Target:', ticket.requestedTarget ?? 'unassigned')
-console.log('Acceptance criteria lines:', ticket.acceptanceCriteria.length)
+console.log('Explicit criteria lines:', ticket.acceptanceCriteria.length)
+console.log('Requirements analysis pending. Preview does not call a model.')
 
 if (JIRA_MODE === 'transition') {
   if (!JIRA_APPROVER_ID) {
