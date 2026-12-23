@@ -1,12 +1,17 @@
 import { platform } from './platform.ts'
 
+export const codexModel = {
+  id: 'gpt-5.4-mini',
+  usdPerMillion: { inputPrice: 0.75, cachedPrice: 0.075, outputPrice: 4.5 },
+} as const
+
 const profiles = {
   'claude-code': {
     model: 'claude-haiku-5-5',
     provider: 'anthropic',
     package: '@anthropic-ai/claude-code@2.1.352',
   },
-  codex: { model: 'gpt-5.3-codex', provider: 'openai', package: '@openai/codex@0.179.0' },
+  codex: { model: codexModel.id, provider: 'openai', package: '@openai/codex@0.179.0' },
 }
 
 export const defaultAgent = platform.defaultAgent

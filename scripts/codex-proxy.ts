@@ -1,12 +1,10 @@
 import { refusals } from './codex-refusals.ts'
 import { createServer } from 'node:http'
-import { agentProfile } from './agent-profiles.ts'
+import { agentProfile, codexModel } from './agent-profiles.ts'
 import { tools } from './workspace-tools.ts'
 
 const model = agentProfile('codex').model
-const inputPrice = 1.75
-const cachedPrice = 0.175
-const outputPrice = 14
+const { inputPrice, cachedPrice, outputPrice } = codexModel.usdPerMillion
 const million = 1_000_000
 
 export function codexReservation(body: string, outputTokens: number) {

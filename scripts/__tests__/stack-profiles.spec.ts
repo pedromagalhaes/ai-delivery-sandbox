@@ -43,7 +43,7 @@ it.each(['vue', 'react'])(
       expect(plan.agent).toMatchObject({
         name: 'codex',
         provider: 'openai',
-        model: 'gpt-5.3-codex',
+        model: 'gpt-5.4-mini',
       })
       const web = profile === 'web'
       const build = web && stack === 'vue' ? 'build-only' : 'build'

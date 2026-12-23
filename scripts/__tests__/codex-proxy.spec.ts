@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { codexCost, codexRequest, createCodexProxy } from '../codex-proxy.ts'
 
 const body = {
-  model: 'gpt-5.3-codex',
+  model: 'gpt-5.4-mini',
   stream: true,
   store: true,
   input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'demo' }] }],
@@ -44,6 +44,7 @@ it('reconstructs the request with only approved local functions', () => {
   expect(() => codexRequest(JSON.stringify(body), 0.0001)).toThrow('Budget exhausted')
   for (const extra of [
     { model: 'other' },
+    { model: 'gpt-5.3-codex' },
     { stream: false },
     { previous_response_id: 'ref' },
     { tools: [] },
@@ -58,7 +59,18 @@ it('reserves the next request even when previous charges are below the budget', 
   const remaining = 1 - 0.4481463
   expect(() => codexRequest(JSON.stringify(body), remaining)).not.toThrow()
   const large = JSON.stringify({ ...body, instructions: 'x'.repeat(320000) })
-  expect(() => codexRequest(large, remaining)).toThrow('Budget exhausted')
+  expect(() => codexRequest(large, remaining)).not.toThrow()
+  expect(() => codexRequest(large, 0.2)).toThrow('Budget exhausted')
+})
+
+it('reserves uncached mini input and caps output at the remaining budget', () => {
+  const raw = JSON.stringify(body)
+  const { max_output_tokens, ...request } = JSON.parse(codexRequest(raw, 1))
+  expect(max_output_tokens).toBe(8192)
+  const input = (Buffer.byteLength(JSON.stringify(request)) + 4096) * 0.75
+  const budget = (tokens: number) => (input + tokens * 4.5) / 1e6
+  expect(JSON.parse(codexRequest(raw, budget(256.5))).max_output_tokens).toBe(256)
+  expect(() => codexRequest(raw, budget(255.5))).toThrow('Budget exhausted')
 })
 
 it('distinguishes local refusals without sending data or logging payloads', async () => {
@@ -85,7 +97,7 @@ it('distinguishes local refusals without sending data or logging payloads', asyn
 })
 
 it('accounts for cached input and refuses incomplete usage', () => {
-  expect(codexCost(event)).toBeCloseTo((900 * 1.75 + 100 * 0.175 + 100 * 14) / 1e6, 9)
+  expect(codexCost(event)).toBeCloseTo((900 * 0.75 + 100 * 0.075 + 100 * 4.5) / 1e6, 9)
   expect(codexCost('event: response.completed\n' + event + 'data: [DONE]\n')).toBe(codexCost(event))
   expect(() => codexCost(event + event)).toThrow('Missing final usage')
   expect(() => codexCost('data: [DONE]')).toThrow('Missing final usage')
