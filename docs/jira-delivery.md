@@ -28,6 +28,14 @@ budget and a combined 15-minute timeout. Analysis consumes part of that budget.
 Only the decision and bounded reasons are public, never the detailed analysis
 or questions. The workflow does not post comments to Jira.
 
+If analysis stops, look for a JSON diagnostic with phase `analysis` in
+the sealed agent step. The category identifies the first failed check.
+For example, `ready_missing_criteria` means the model returned no testable
+criteria with its ready decision. A ticket without a separate criteria
+field can still be valid. `read_prompt` and `write_prompt` indicate runner
+file operations. No response text, paths or exception messages are logged
+by the validator. A failure never starts implementation or retries the model.
+
 ## Verify the target revision
 
 The controller uses the job's built-in GitHub token with `contents: read`
