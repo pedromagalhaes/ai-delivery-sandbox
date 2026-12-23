@@ -1,4 +1,5 @@
 import { codexResult } from './codex-result.ts'
+import { clarificationDiagnostic } from './clarification.ts'
 import { analysisSchema } from './requirements.ts'
 import { agentProfile } from './agent-profiles.ts'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -59,16 +60,22 @@ if (mode === 'pin') {
   }
 } else if (mode === 'result') {
   const read = (name: string) => readFileSync(temp + '/agent-output/' + name, 'utf8')
+  const implementationStarted = existsSync(temp + '/agent-output/implementation.md')
   const metadata =
     agentProfile(required('AGENT_PROFILE')).name === 'codex'
       ? codexResult(read('agent-run.json'), read('proxy-log.jsonl'), read('duration-ms'))
       : publicResult(
           read('result.json'),
           read('agent-run.json'),
-          existsSync(temp + '/agent-output/implementation.md')
-            ? read('analysis-run.json')
-            : undefined,
+          implementationStarted ? read('analysis-run.json') : undefined,
         )
+  if (metadata.decision === 'needs_info') {
+    const diagnostic = clarificationDiagnostic(metadata.needsInfoReason, implementationStarted)
+    Object.assign(metadata, diagnostic.metadata)
+    console.log(diagnostic.summary)
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, diagnostic.summary + '\n')
+  }
   output('decision', metadata.decision)
   output('metrics', JSON.stringify(metadata))
 } else if (mode === 'report') {

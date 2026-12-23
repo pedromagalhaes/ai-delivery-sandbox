@@ -11,8 +11,7 @@ import schema from './result-schema.json' with { type: 'json' }
 const budget = 0.1
 const maxOutput = 512
 const model = agentProfile('codex').model
-const prompt =
-  'No tools. Reply OK or use schema: needs_info, scopeReason none, needsInfoReason unspecified, summary OK, empty lists.'
+const prompt = 'No tools. Return needs_info, none, unspecified, OK, empty lists.'
 
 export function compatibilityCases() {
   const input = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] }]
@@ -38,9 +37,9 @@ export function compatibilityCases() {
       budget,
     ),
   )
-  const base = { model, store: false, input: prompt }
+  const base = { model, store: false, input: 'Reply OK.' }
   const streaming = { ...base, stream: true, reasoning: full.reasoning }
-  const structured = { ...streaming, text }
+  const structured = { ...streaming, input: prompt, text }
   const functions = { ...structured, parallel_tool_calls: false, tools: full.tools[0].tools }
   return [
     ['minimal', base],

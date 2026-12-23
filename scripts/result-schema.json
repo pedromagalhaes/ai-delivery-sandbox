@@ -30,6 +30,14 @@
         "ambiguous_target",
         "coverage_unclear",
         "test_change_required",
+        "data_source",
+        "filter_interaction",
+        "empty_state",
+        "responsive_layout",
+        "localization",
+        "shared_component",
+        "scope_boundary",
+        "missing_reference",
         "unspecified"
       ]
     },
