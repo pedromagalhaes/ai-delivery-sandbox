@@ -202,3 +202,49 @@ it('records only a bounded reason on refusals and rejects conflicting approvals'
   expect(result('none', 'needs_info')).not.toHaveProperty('scopeReason')
   expect(() => result('deployment', 'implement')).toThrow('No successful agent result')
 })
+
+it('publishes only a bounded clarification code and metrics for needs_info', () => {
+  const result = (needsInfoReason: unknown, decision = 'needs_info') =>
+    publicResult(
+      JSON.stringify({
+        decision,
+        needsInfoReason,
+        questions: ['private question'],
+        summary: 'private',
+        notes: ['private'],
+      }),
+      '{"is_error":false,"subtype":"success"}',
+    )
+  for (const reason of [
+    'missing_criteria',
+    'conflicting_criteria',
+    'ambiguous_target',
+    'coverage_unclear',
+    'test_change_required',
+  ]) {
+    expect(result(reason)).toEqual({
+      decision: 'needs_info',
+      needsInfoReason: reason,
+      turns: null,
+      costUsd: null,
+      durationMs: null,
+    })
+  }
+  for (const reason of [
+    undefined,
+    'none',
+    'private\ntext',
+    'policy_conflict',
+    ['coverage_unclear'],
+    { code: 'private' },
+  ])
+    expect(result(reason)).toEqual({
+      decision: 'needs_info',
+      needsInfoReason: 'unspecified',
+      turns: null,
+      costUsd: null,
+      durationMs: null,
+    })
+  for (const decision of ['implement', 'out_of_scope'])
+    expect(() => result('missing_criteria', decision)).toThrow('No successful agent result')
+})

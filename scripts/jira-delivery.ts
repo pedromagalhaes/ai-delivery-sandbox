@@ -67,6 +67,7 @@ export function publicResult(result: string, cli: string) {
   return {
     decision,
     ...(parsed.scopeReason ? { scopeReason: parsed.scopeReason } : {}),
+    ...(parsed.needsInfoReason ? { needsInfoReason: parsed.needsInfoReason } : {}),
     ...parseCliOutput(cli),
   }
 }

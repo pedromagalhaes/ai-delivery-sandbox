@@ -60,7 +60,8 @@ and limits both input and output to 256 KiB. The server confines writes
 to src and e2e. It rejects hidden paths, symlinks and commands outside
 the approved pnpm list. The proxy sends only local function definitions.
 The runner validates the final JSON and reports the decision, numeric metrics
-and a bounded scopeReason code for out_of_scope only. Codex turn count remains null.
+and only the applicable reason code (`scopeReason` for `out_of_scope` or
+`needsInfoReason` for `needs_info`). Codex turn count remains null.
 
 The workflow sets USD 1 and 400 requests per run. Claude Code has its own
 budget flag. The Codex proxy serializes requests, estimates input from bytes,
@@ -101,7 +102,7 @@ output, flat functions, namespaced functions and a proxy-built message payload.
 It checks request acceptance and usage accounting. It never executes a tool,
 reads Jira, checks out a target or starts a delivery.
 
-The plain request allows 384 output tokens and the other five allow 512 each. Before sending, the check adds an input
+The plain request allows 256 output tokens and the other five allow 512 each. Before sending, the check adds an input
 estimate (request bytes plus 4096 tokens) and the maximum output cost to the
 reported spend. It stops before exceeding the USD 0.10 estimated run budget,
 on missing usage or on the first failure. No retries or workflow reruns are

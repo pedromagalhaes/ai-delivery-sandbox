@@ -12,7 +12,7 @@ const budget = 0.1
 const maxOutput = 512
 const model = agentProfile('codex').model
 const prompt =
-  'No tools. Reply OK or use schema: needs_info, scopeReason none, summary OK, empty lists.'
+  'No tools. Reply OK or use schema: needs_info, scopeReason none, needsInfoReason unspecified, summary OK, empty lists.'
 
 export function compatibilityCases() {
   const input = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] }]
@@ -51,7 +51,7 @@ export function compatibilityCases() {
     ['proxy', full],
   ].map(([stage, fields]) => ({
     stage,
-    body: JSON.stringify({ ...fields, max_output_tokens: stage === 'minimal' ? 384 : maxOutput }),
+    body: JSON.stringify({ ...fields, max_output_tokens: stage === 'minimal' ? 256 : maxOutput }),
   }))
 }
 

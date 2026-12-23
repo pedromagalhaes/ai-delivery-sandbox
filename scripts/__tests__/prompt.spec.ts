@@ -50,6 +50,8 @@ it.each(['claude-code', 'codex'])(
       'implement without changing tests and cite the test path and assertion',
     )
     expect(prompt).toContain('choose needs_info before editing')
+    expect(prompt).toMatch(/"needsInfoReason": "none".*"coverage_unclear".*"test_change_required"/)
+    expect(prompt).toContain('needsInfoReason to none unless needs_info')
     expect(prompt).toContain('The independent gate determines risk')
     expect(prompt).toMatch(/"needs_info": .*contradictory criteria/)
     expect(prompt).toMatch(/"scopeReason": "none" .*"wrong_repository".*"policy_conflict"/)
