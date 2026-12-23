@@ -15,6 +15,9 @@
         "dependency",
         "external_resource",
         "deployment",
+        "policy_required_check",
+        "policy_test_integrity",
+        "policy_repository_rule",
         "policy_conflict"
       ]
     },

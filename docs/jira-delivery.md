@@ -102,6 +102,18 @@ criteria, questions, free-text result and prompt stay out of the record.
 `out_of_scope` includes only `scopeReason` and `needs_info` includes only
 `needsInfoReason`. These codes describe the agent's assessment.
 
+The agent runs the commands assigned by the stack profile. For web targets,
+the pipeline runs `pnpm test:e2e` separately after the gate. This check is
+mandatory for publication. R1 paths in the prompt describe candidates only.
+The gate evaluates the actual diff.
+
+| Policy refusal code | Meaning |
+|---|---|
+| `policy_required_check` | The request requires bypassing a mandatory check. |
+| `policy_test_integrity` | The request requires weakening tests. |
+| `policy_repository_rule` | Another explicit repository rule forbids the change. |
+| `policy_conflict` | No more specific refusal code applies. |
+
 | Clarification code | Meaning |
 |---|---|
 | `missing_criteria` | A required outcome is missing. |
