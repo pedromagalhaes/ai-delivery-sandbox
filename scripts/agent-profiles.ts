@@ -7,7 +7,9 @@ const profiles = {
   codex: { model: 'gpt-5.3-codex', provider: 'openai', package: '@openai/codex@0.179.0' },
 }
 
-export function agentProfile(name = 'claude-code') {
+export const defaultAgent = 'codex'
+
+export function agentProfile(name: string = defaultAgent) {
   if (!Object.hasOwn(profiles, name)) throw new Error('Unsupported agent')
   return { name, ...profiles[name as keyof typeof profiles] }
 }

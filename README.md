@@ -15,7 +15,7 @@ This repository holds the delivery pipeline: workflows, scripts and risk policie
 
 Each target declares its [stack profile](docs/stack-profiles.md) in `nau.config.yml`. The [registry](policy/targets.json) approves Vue for the three current targets. React profiles use the same Node.js and pnpm runner and are covered by fixtures. Automatic discovery for **Not sure** is planned.
 
-The [agent profiles](docs/agent-profiles.md) keep Claude Code as the default. Codex is an opt-in alternative with a separate provider proxy and approval.
+The [agent profiles](docs/agent-profiles.md) default to Codex with OpenAI. Claude Code is available explicitly with its own provider proxy and approval.
 
 ## How a Jira request becomes a pull request
 

@@ -6,6 +6,18 @@
       "type": "string",
       "enum": ["implement", "needs_info", "out_of_scope"]
     },
+    "scopeReason": {
+      "type": "string",
+      "enum": [
+        "none",
+        "wrong_repository",
+        "forbidden_path",
+        "dependency",
+        "external_resource",
+        "deployment",
+        "policy_conflict"
+      ]
+    },
     "summary": {
       "type": "string"
     },
@@ -42,6 +54,7 @@
   },
   "required": [
     "decision",
+    "scopeReason",
     "summary",
     "acceptance_criteria",
     "changes",

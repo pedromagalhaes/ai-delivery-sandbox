@@ -1,4 +1,5 @@
 import { agentProfile } from './agent-profiles.ts'
+import { publicScope } from './report.ts'
 import schema from './result-schema.json' with { type: 'json' }
 
 export function codexResult(raw: string, logs: string, duration: string) {
@@ -7,11 +8,14 @@ export function codexResult(raw: string, logs: string, duration: string) {
   if (
     !result ||
     !schema.properties.decision.enum.includes(result.decision) ||
+    !schema.properties.scopeReason.enum.includes(result.scopeReason) ||
     typeof result.summary !== 'string' ||
     Object.keys(result).length !== schema.required.length
   )
     throw new Error('Invalid Codex decision')
-  for (const field of schema.required.filter((key) => key !== 'decision' && key !== 'summary')) {
+  for (const field of schema.required.filter(
+    (key) => key !== 'decision' && key !== 'summary' && key !== 'scopeReason',
+  )) {
     const value = result[field]
     if (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
       throw new Error('Invalid Codex result')
@@ -36,5 +40,11 @@ export function codexResult(raw: string, logs: string, duration: string) {
     costUsd = event.spentUsd
   }
   if (!count) throw new Error('Missing proxy accounting')
-  return { decision: result.decision, turns: null, costUsd, durationMs }
+  return {
+    decision: result.decision,
+    ...publicScope(result.decision, result.scopeReason),
+    turns: null,
+    costUsd,
+    durationMs,
+  }
 }

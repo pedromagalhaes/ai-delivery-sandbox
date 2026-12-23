@@ -1,4 +1,4 @@
-import { approvalValue } from './agent-profiles.ts'
+import { approvalValue, defaultAgent } from './agent-profiles.ts'
 import { approvalMarker } from './jira-dry-run.ts'
 import { deliveryTicket, type JiraIssue } from './delivery-ticket.ts'
 import type { latestJiraChange } from './jira.ts'
@@ -16,7 +16,7 @@ export function authorize(
   changeId: string,
   enabled: string,
   now = Date.now(),
-  agent = 'claude-code',
+  agent: string = defaultAgent,
 ) {
   approvalMarker(ticket, change, approver, now)
   const plan = targetPlan(target)
@@ -62,7 +62,11 @@ export function publicResult(result: string, cli: string) {
     run.subtype !== 'success'
   )
     throw new Error('No successful agent result')
-  return { decision, ...parseCliOutput(cli) }
+  return {
+    decision,
+    ...(parsed.scopeReason ? { scopeReason: parsed.scopeReason } : {}),
+    ...parseCliOutput(cli),
+  }
 }
 
 export function deliveryReport(

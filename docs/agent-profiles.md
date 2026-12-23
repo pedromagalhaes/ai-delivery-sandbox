@@ -5,22 +5,22 @@ model and provider. Agent choice is independent of the [stack](stack-profiles.md
 
 | Profile | CLI | Model | Proxy operation |
 | --- | --- | --- | --- |
-| `claude-code` (default) | Claude Code 2.1.352 | `claude-haiku-5-5` | Anthropic messages and token counts |
-| `codex` (opt-in) | Codex CLI 0.179.0 | `gpt-5.3-codex` | OpenAI Responses |
+| `claude-code` (opt-in) | Claude Code 2.1.352 | `claude-haiku-5-5` | Anthropic messages and token counts |
+| `codex` (default) | Codex CLI 0.179.0 | `gpt-5.3-codex` | OpenAI Responses |
 
 ## Select one agent
 
 In **Jira target delivery**, choose **project** to respect the pinned
-`nau.config.yml`. Omitting `agent` selects Claude Code. The owner can override
+`nau.config.yml`. Omitting `agent` selects Codex with OpenAI. The owner can override
 the choice for one run with **codex** or **claude-code**. Start in **access**
 mode. It checks the target, profile and GitHub App without contacting Jira
-or either model provider. A project can request Codex with this example.
+or either model provider. To opt into Claude Code for a project, use this example.
 
 ```yaml
 version: 1
 stack: vue
 profile: web
-agent: codex
+agent: claude-code
 ```
 
 The target cannot supply a model, endpoint, credential, tool list or budget.
@@ -53,11 +53,14 @@ human PR review apply. Test scripts still execute project code.
 Codex runs [non-interactively](https://learn.chatgpt.com/docs/non-interactive-mode)
 outside the checkout with ephemeral state, a read-only native sandbox, shell
 tools disabled and a [fixed configuration](../scripts/codex.toml).
-A local stdio server offers list, read, write and check. It confines writes
+A local stdio server offers list, read, replace_text, write and check.
+For small edits, replace_text requires one exact, non-empty match in an existing
+UTF-8 file. It preserves surrounding bytes, checks JSON syntax for JSON files
+and limits both input and output to 256 KiB. The server confines writes
 to src and e2e. It rejects hidden paths, symlinks and commands outside
 the approved pnpm list. The proxy sends only local function definitions.
-The runner validates the final JSON and reports only decision and numeric
-metrics. Codex turn count remains null.
+The runner validates the final JSON and reports the decision, numeric metrics
+and a bounded scopeReason code for out_of_scope only. Codex turn count remains null.
 
 The workflow sets USD 1 and 400 requests per run. Claude Code has its own
 budget flag. The Codex proxy serializes requests, estimates input from bytes,
@@ -98,7 +101,7 @@ output, flat functions, namespaced functions and a proxy-built message payload.
 It checks request acceptance and usage accounting. It never executes a tool,
 reads Jira, checks out a target or starts a delivery.
 
-Each request allows 512 output tokens. Before sending, the check adds an input
+The plain request allows 384 output tokens and the other five allow 512 each. Before sending, the check adds an input
 estimate (request bytes plus 4096 tokens) and the maximum output cost to the
 reported spend. It stops before exceeding the USD 0.10 estimated run budget,
 on missing usage or on the first failure. No retries or workflow reruns are

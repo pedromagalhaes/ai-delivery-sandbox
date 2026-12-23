@@ -40,6 +40,11 @@ it.each(['vue', 'react'])(
     for (const profile of ['web', 'ui', 'core']) {
       const { root } = project(stack, profile)
       const plan = checkProfile(root, { stack, profile })
+      expect(plan.agent).toMatchObject({
+        name: 'codex',
+        provider: 'openai',
+        model: 'gpt-5.3-codex',
+      })
       const web = profile === 'web'
       const build = web && stack === 'vue' ? 'build-only' : 'build'
       expect(plan.checks).toEqual([

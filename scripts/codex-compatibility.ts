@@ -12,7 +12,7 @@ const budget = 0.1
 const maxOutput = 512
 const model = agentProfile('codex').model
 const prompt =
-  'Synthetic test. Do not call tools. Reply OK or use the required schema with needs_info, summary OK and empty lists.'
+  'No tools. Reply OK or use schema: needs_info, scopeReason none, summary OK, empty lists.'
 
 export function compatibilityCases() {
   const input = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] }]
@@ -51,7 +51,7 @@ export function compatibilityCases() {
     ['proxy', full],
   ].map(([stage, fields]) => ({
     stage,
-    body: JSON.stringify({ ...fields, max_output_tokens: maxOutput }),
+    body: JSON.stringify({ ...fields, max_output_tokens: stage === 'minimal' ? 384 : maxOutput }),
   }))
 }
 
@@ -73,7 +73,7 @@ export async function checkCompatibility(
 ) {
   let spentUsd = 0
   for (const { stage, body } of compatibilityCases()) {
-    if (spentUsd + codexReservation(body, maxOutput) > budget) {
+    if (spentUsd + codexReservation(body, JSON.parse(body).max_output_tokens) > budget) {
       log({ stage, category: 'budget', spentUsd })
       return false
     }

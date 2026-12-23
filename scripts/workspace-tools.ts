@@ -2,9 +2,12 @@ import { lstatSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from '
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+const maxFileBytes = 262144
+
 export const tools = [
   ['list', 'List a directory, or . for the project root', 'path'],
   ['read', 'Read a project text file', 'path'],
+  ['replace_text', 'Replace one unique literal in an existing file', 'path', 'before', 'after'],
   ['write', 'Write a complete project text file', 'path', 'content'],
   ['check', 'Run one approved pnpm command exactly as provided', 'command'],
 ].map(([name, description, ...keys]) => ({
@@ -47,7 +50,7 @@ export function runTool(
   )
     throw new Error('Invalid project path')
   if (
-    name === 'write' &&
+    (name === 'write' || name === 'replace_text') &&
     (!['src', 'e2e'].includes(parts[0] ?? '') ||
       parts.length < 2 ||
       parts.includes('package.json') ||
@@ -68,11 +71,43 @@ export function runTool(
       .slice(0, 16000)
   const stat = lstatSync(path, { throwIfNoEntry: false })
   if (stat && !stat.isFile()) throw new Error('Invalid file')
-  if (name === 'read' && stat && stat.size <= 262144) return readFileSync(path, 'utf8')
+  if (name === 'replace_text') {
+    const { before, after } = args
+    if (
+      !stat ||
+      stat.nlink !== 1 ||
+      stat.size > maxFileBytes ||
+      typeof before !== 'string' ||
+      typeof after !== 'string' ||
+      !before.trim() ||
+      before === after ||
+      Buffer.byteLength(after) > maxFileBytes
+    )
+      throw new Error('Invalid replacement')
+    const bytes = readFileSync(path)
+    const source = bytes.toString('utf8')
+    if (!bytes.equals(Buffer.from(source)) || source.includes('\0'))
+      throw new Error('Invalid text file')
+    const start = source.indexOf(before)
+    if (start < 0 || start !== source.lastIndexOf(before)) throw new Error('Expected one match')
+    const result = source.slice(0, start) + after + source.slice(start + before.length)
+    if (Buffer.byteLength(result) > maxFileBytes || result.includes('\0') || !result.isWellFormed())
+      throw new Error('Invalid replacement')
+    if (path.endsWith('.json')) {
+      try {
+        JSON.parse(result)
+      } catch {
+        throw new Error('Invalid JSON replacement')
+      }
+    }
+    writeFileSync(path, result)
+    return 'Replaced'
+  }
+  if (name === 'read' && stat && stat.size <= maxFileBytes) return readFileSync(path, 'utf8')
   if (
     name === 'write' &&
     typeof args.content === 'string' &&
-    Buffer.byteLength(args.content) <= 262144
+    Buffer.byteLength(args.content) <= maxFileBytes
   ) {
     writeFileSync(path, args.content)
     return 'Written'
