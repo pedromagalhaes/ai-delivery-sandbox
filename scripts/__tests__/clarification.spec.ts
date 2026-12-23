@@ -85,7 +85,7 @@ it.each([
         : JSON.stringify({ is_error: false, subtype: 'success', result: raw }),
     )
     put('result.json', raw)
-    put('proxy-log.jsonl', JSON.stringify({ model: 'gpt-5.3-codex', request: 1, spentUsd: 0.03 }))
+    put('proxy-log.jsonl', JSON.stringify({ model: 'gpt-5.4-mini', request: 1, spentUsd: 0.03 }))
     put('duration-ms', '12')
     const output = join(root, 'outputs')
     const summary = join(root, 'summary')

@@ -29,7 +29,7 @@ it('starts Codex in a fresh home outside the checkout', () => {
 
 it('defaults to Codex and accepts Claude Code explicitly', () => {
   expect(readConfig(config).agent).toEqual(agentProfile('codex'))
-  expect(agentProfile().model).toBe('gpt-5.3-codex')
+  expect(agentProfile().model).toBe('gpt-5.4-mini')
   expect(readConfig(config + 'agent: claude-code').agent).toMatchObject({
     name: 'claude-code',
     model: 'claude-haiku-5-5',
@@ -37,7 +37,7 @@ it('defaults to Codex and accepts Claude Code explicitly', () => {
   })
   expect(readConfig(config + 'agent: codex').agent).toMatchObject({
     name: 'codex',
-    model: 'gpt-5.3-codex',
+    model: 'gpt-5.4-mini',
     provider: 'openai',
   })
   expect(() => agentProfile('__proto__')).toThrow('Unsupported agent')
@@ -95,7 +95,7 @@ it('takes metrics only from the isolated proxy and runner', () => {
     notes: [],
     not_verified: [],
   })
-  const log = JSON.stringify({ model: 'gpt-5.3-codex', request: 1, spentUsd: 0.02 })
+  const log = JSON.stringify({ model: 'gpt-5.4-mini', request: 1, spentUsd: 0.02 })
   expect(codexResult(result, log, '123')).toEqual({
     decision: 'implement',
     turns: null,
@@ -149,7 +149,7 @@ it('keeps only the scope code from a structured Codex refusal', () => {
         notes: ['private'],
         not_verified: [],
       }),
-      JSON.stringify({ model: 'gpt-5.3-codex', request: 1, spentUsd: 0.02 }),
+      JSON.stringify({ model: 'gpt-5.4-mini', request: 1, spentUsd: 0.02 }),
       '123',
     )
   expect(result('none', 'needs_info', 'test_change_required')).toEqual({

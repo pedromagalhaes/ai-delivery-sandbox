@@ -6,7 +6,7 @@ model and provider. Agent choice is independent of the [stack](stack-profiles.md
 | Profile | CLI | Model | Proxy operation |
 | --- | --- | --- | --- |
 | `claude-code` (opt-in) | Claude Code 2.1.352 | `claude-haiku-5-5` | Anthropic messages and token counts |
-| `codex` (default) | Codex CLI 0.179.0 | `gpt-5.3-codex` | OpenAI Responses |
+| `codex` (default) | Codex CLI 0.179.0 | `gpt-5.4-mini` | OpenAI Responses |
 
 ## Select one agent
 
@@ -66,8 +66,11 @@ and only the applicable reason code (`scopeReason` for `out_of_scope` or
 The workflow sets USD 1 and 400 requests per run. Claude Code has its own
 budget flag. The Codex proxy serializes requests, estimates input from bytes,
 bounds output and accounts for cached input and output using the
-[model rates](https://developers.openai.com/api/docs/models/gpt-5.3-codex).
-It stops on missing final usage or upstream failure. Review the prices on
+[model rates](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
+The pinned GPT-5.4 mini rates per million tokens are USD 0.75 for input,
+USD 0.075 for cached input and USD 4.50 for output. Reservations assume
+uncached input. The model and rates are defined together in the registry.
+The proxy stops on missing final usage or upstream failure. Review the prices on
 model changes. Estimates cannot guarantee the provider invoice or refund
 an in-flight request. Set provider-level limits separately.
 

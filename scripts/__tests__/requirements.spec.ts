@@ -32,7 +32,7 @@ it.each([clarify, outside])(
   'exposes only the bounded $decision reason for either agent',
   (analysis) => {
     const raw = JSON.stringify(analysis)
-    const log = JSON.stringify({ model: 'gpt-5.3-codex', request: 1, spentUsd: 0.03 })
+    const log = JSON.stringify({ model: 'gpt-5.4-mini', request: 1, spentUsd: 0.03 })
     const cli = JSON.stringify({
       is_error: false,
       subtype: 'success',

@@ -24,7 +24,7 @@ it('reserves less than ten cents across all six fixed requests', () => {
   const requests = cases.map((c) => JSON.parse(c.body))
   for (const [index, r] of requests.entries())
     expect(r).toMatchObject({
-      model: 'gpt-5.3-codex',
+      model: 'gpt-5.4-mini',
       store: false,
       max_output_tokens: index === 0 ? 256 : 512,
     })
@@ -65,13 +65,13 @@ it('accounts for all six requests without retrying', async () => {
   const request = vi.fn<(body: string) => Promise<Response>>(async (body: string) => success(body))
   expect(await checkCompatibility(request, log)).toBe(true)
   expect(request).toHaveBeenCalledTimes(6)
-  expect(log.mock.calls[5]?.[0].spentUsd).toBeCloseTo(0.00525, 8)
+  expect(log.mock.calls[5]?.[0].spentUsd).toBeCloseTo(0.0018, 8)
 })
 
 it('refuses another request if its reserve exceeds the remaining budget', async () => {
   const log = vi.fn<(event: Record<string, unknown>) => void>()
   const request = vi.fn<(body: string) => Promise<Response>>(async (body: string) =>
-    success(body, 1200),
+    success(body, 4300),
   )
   expect(await checkCompatibility(request, log)).toBe(false)
   expect(request).toHaveBeenCalledTimes(5)
