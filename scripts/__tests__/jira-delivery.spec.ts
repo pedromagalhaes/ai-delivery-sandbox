@@ -153,12 +153,12 @@ it('limits each installation token to its operation', () => {
   expect(access).not.toContain(': write')
   expect(claim).toContain("if: inputs.mode == 'deliver'")
   for (const step of [claim, log]) {
-    expect(step).toContain('repositories: ai-delivery-sandbox\n')
+    expect(step).toContain('repositories: ${{ github.event.repository.name }}\n')
     expect(step).toContain('permission-contents: write')
     expect(step).not.toContain('permission-pull-requests:')
   }
   expect(target).toContain("if: startsWith(steps.report.outputs.outcome, 'pr')")
-  expect(target).toContain('repositories: ${{ inputs.target }}\n')
+  expect(target).toContain('repositories: ${{ needs.access.outputs.target }}\n')
   expect(target).toContain('permission-pull-requests: write')
   expect(
     [...workflow.matchAll(/GH_TOKEN: .*steps\.(\w+)\.outputs/g)].map((match) => match[1]),

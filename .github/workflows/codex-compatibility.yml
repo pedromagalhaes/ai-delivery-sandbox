@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   probe:
-    if: github.repository == 'pedromagalhaes/ai-delivery-sandbox' && github.ref == 'refs/heads/main' && github.actor == 'pedromagalhaes' && github.run_attempt == 1 && inputs.confirm
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.run_attempt == 1 && inputs.confirm
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -25,6 +25,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - run: node scripts/platform-cli.ts probe
       - name: Check synthetic Responses API requests
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

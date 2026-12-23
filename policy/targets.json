@@ -1,5 +1,0 @@
-{
-  "nau-web": { "stack": "vue", "profile": "web" },
-  "nau-lib-ui": { "stack": "vue", "profile": "ui" },
-  "nau-lib-core": { "stack": "vue", "profile": "core" }
-}

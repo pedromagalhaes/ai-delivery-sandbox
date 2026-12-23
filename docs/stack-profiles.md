@@ -1,7 +1,7 @@
 # Stack profiles
 
 Each target declares its framework and role in a root `nau.config.yml`. The
-sandbox approves that pair in [targets.json](../policy/targets.json). The
+sandbox approves that pair in [nau.platform.yml](../nau.platform.yml). The
 [profile catalog](../policy/stack-profiles.json) supplies framework paths,
 build choices and risk rules. The controller does not need a target declaration.
 

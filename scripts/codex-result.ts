@@ -1,5 +1,6 @@
 import { agentProfile } from './agent-profiles.ts'
 import { publicScope } from './report.ts'
+import { platform } from './platform.ts'
 import schema from './result-schema.json' with { type: 'json' }
 
 export function codexResult(raw: string, logs: string, duration: string) {
@@ -33,7 +34,7 @@ export function codexResult(raw: string, logs: string, duration: string) {
       event.request !== count + 1 ||
       !Number.isFinite(event.spentUsd) ||
       event.spentUsd <= costUsd ||
-      event.spentUsd > 1
+      event.spentUsd > platform.perRunUsd
     )
       throw new Error('Invalid proxy accounting')
     count++

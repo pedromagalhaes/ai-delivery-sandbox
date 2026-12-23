@@ -4,6 +4,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { authorize, claimOnce, deliveryReport, publicResult, sandbox } from './jira-delivery.ts'
 import { readJiraIssue, latestJiraChange } from './jira.ts'
 import { resolveTarget, targetPlan } from './targets.ts'
+import { platform, verifyController } from './platform.ts'
 
 function required(name: string) {
   const value = process.env[name]
@@ -18,15 +19,13 @@ const mode = process.argv[2]
 const target = required('AGENT_TARGET')
 const plan = targetPlan(target)
 const temp = required('RUNNER_TEMP')
-if (
-  required('GITHUB_REPOSITORY') !== sandbox ||
-  required('GITHUB_REF') !== 'refs/heads/main' ||
-  required('GITHUB_RUN_ATTEMPT') !== '1' ||
-  required('GITHUB_ACTOR') !== 'pedromagalhaes'
-)
-  throw new Error('Expected an owner dispatch on main')
+verifyController(process.env, 'delivery')
 if (mode === 'pin') {
   const pinned = await resolveTarget(target)
+  output('target', plan.name)
+  output('branch', platform.defaultBranch)
+  output('app', platform.appSlug)
+  output('budget', String(platform.perRunUsd))
   output('sha', pinned.sha)
   output('repository', plan.repository)
   console.log('Pinned target:', plan.repository, pinned.sha)
@@ -49,7 +48,7 @@ if (mode === 'pin') {
     agentProfile(required('AGENT_PROFILE')).name,
   )
   const sha = required('BASE_SHA')
-  if ((await resolveTarget(target)).sha !== sha) throw new Error('Target main moved')
+  if ((await resolveTarget(target)).sha !== sha) throw new Error('Target branch moved')
   if (mode === 'claim') await claimOnce(approval.claim, required('GH_TOKEN'), sha)
   if (mode === 'prepare') {
     writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })

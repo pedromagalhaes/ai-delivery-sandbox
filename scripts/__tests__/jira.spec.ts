@@ -217,7 +217,10 @@ it('rejects an edit after approval and inconsistent Jira history', async () => {
 })
 
 const write = vi.hoisted(() => vi.fn<(path: string, value: string) => void>())
-vi.mock('node:fs', () => ({ appendFileSync: write }))
+vi.mock('node:fs', async (original) => ({
+  ...(await original<typeof import('node:fs')>()),
+  appendFileSync: write,
+}))
 
 afterEach(() => {
   vi.unstubAllEnvs()

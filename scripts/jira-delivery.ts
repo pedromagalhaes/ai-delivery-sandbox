@@ -1,12 +1,13 @@
 import { approvalValue, defaultAgent } from './agent-profiles.ts'
 import { approvalMarker } from './jira-dry-run.ts'
 import { deliveryTicket, type JiraIssue } from './delivery-ticket.ts'
-import type { latestJiraChange } from './jira.ts'
+import { platform } from './platform.ts'
+import { validKey, type latestJiraChange } from './jira.ts'
 import { buildPrompt } from './prompt.ts'
 import { targetPlan } from './targets.ts'
 import { parseAgentResult, parseCliOutput } from './report.ts'
 
-export const sandbox = 'pedromagalhaes/ai-delivery-sandbox'
+export const sandbox = platform.repository
 
 export function authorize(
   ticket: JiraIssue,
@@ -34,7 +35,8 @@ export function authorize(
 }
 
 export async function claimOnce(path: string, token: string, sha: string) {
-  if (!/^approvals\/NAU-[1-9]\d*-\d+\.json$/.test(path) || !/^[a-f0-9]{40}$/.test(sha) || !token)
+  const identity = /^approvals\/([^/]+)-\d+\.json$/.exec(path)
+  if (!identity || !validKey(identity[1]!) || !/^[a-f0-9]{40}$/.test(sha) || !token)
     throw new Error('Invalid claim')
   const response = await fetch('https://api.github.com/repos/' + sandbox + '/contents/' + path, {
     method: 'PUT',
