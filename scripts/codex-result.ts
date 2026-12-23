@@ -1,3 +1,4 @@
+import { isRefusal } from './codex-refusals.ts'
 import { agentProfile } from './agent-profiles.ts'
 import { publicReasons } from './report.ts'
 import { platform } from './platform.ts'
@@ -29,6 +30,7 @@ export function codexResult(raw: string, logs: string, duration: string) {
   let costUsd = 0
   let count = 0
   for (const line of logs.trim().split('\n')) {
+    if (isRefusal(line)) continue
     const event = JSON.parse(line)
     if (event.listening === 8080) continue
     if (

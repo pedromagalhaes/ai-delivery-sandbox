@@ -54,6 +54,36 @@ it('reconstructs the request with only approved local functions', () => {
   }
 })
 
+it('reserves the next request even when previous charges are below the budget', () => {
+  const remaining = 1 - 0.4481463
+  expect(() => codexRequest(JSON.stringify(body), remaining)).not.toThrow()
+  const large = JSON.stringify({ ...body, instructions: 'x'.repeat(320000) })
+  expect(() => codexRequest(large, remaining)).toThrow('Budget exhausted')
+})
+
+it('distinguishes local refusals without sending data or logging payloads', async () => {
+  const request = vi.fn<typeof fetch>()
+  const log = vi.fn<(event: Record<string, unknown>) => void>()
+  const proxy = createCodexProxy({ apiKey: 'fixture', maxUsd: 0.001, maxRequests: 4, request, log })
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const url = 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port + '/v1/responses'
+    for (const payload of ['private', 'private', JSON.stringify(body), 'x'.repeat(1048577)]) {
+      const response = await fetch(url, { method: 'POST', body: payload })
+      expect(response.status).toBe(payload.length > 1048576 ? 413 : 403)
+      await response.text()
+    }
+    expect(request).not.toHaveBeenCalled()
+    expect(log.mock.calls).toEqual([
+      [{ refused: 'invalid_request', httpStatus: 403 }],
+      [{ refused: 'budget_reservation', httpStatus: 403 }],
+      [{ refused: 'request_too_large', httpStatus: 413 }],
+    ])
+  } finally {
+    proxy.close()
+  }
+})
+
 it('accounts for cached input and refuses incomplete usage', () => {
   expect(codexCost(event)).toBeCloseTo((900 * 1.75 + 100 * 0.175 + 100 * 14) / 1e6, 9)
   expect(codexCost('event: response.completed\n' + event + 'data: [DONE]\n')).toBe(codexCost(event))

@@ -91,6 +91,19 @@ checks. The following steps are only for an explicitly approved paid run.
    If a check fails, inspect the run and request a new transition. Re-running
    a workflow attempt cannot start delivery. Clear the variable after the run.
 
+## Diagnosing a failed Codex phase
+
+Check the sealed agent step for the phase, exit code and diagnostic category.
+The runner inspects only the last 64 KiB of local output. Categories inferred
+from CLI events are hints. An unknown category or missing log does not
+permit a retry. The original failure still stops delivery.
+
+The proxy reports each local refusal category once per run with its HTTP
+status. A `budget_reservation` refusal means the remaining budget could not
+cover the conservative input estimate and minimum output allowance. That
+request never reached the provider. Only metered requests count towards
+cost. Do not upload the agent log or request bodies for debugging.
+
 ## Boundaries and results
 
 The sandbox supplies the scripts, policy and commands. The pinned checkout
