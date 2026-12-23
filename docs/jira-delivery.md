@@ -42,8 +42,8 @@ checks. The following steps are only for an explicitly approved paid run.
    fresh **To Do** to **Ready for AI** transition. Check the baseline job.
    Read the numeric change ID from the receipt `jira-dry-run-NAU-4-<id>`.
 2. Select the [agent profile](agent-profiles.md). Set `JIRA_DELIVERY_APPROVAL`
-   to `NAU-4:<id>:nau-web` for Claude Code or `NAU-4:<id>:nau-web:codex`
-   for Codex with that exact ID.
+   to `NAU-4:<id>:nau-web:codex` for the default Codex profile or
+   `NAU-4:<id>:nau-web` for explicit Claude Code with that exact ID.
    Dispatch **deliver** with the same key, ID and target. Confirm `public_demo`
    only for fictional requests whose changes may be disclosed publicly.
    The workflow checks this before reserving the approval. The proxy uses a

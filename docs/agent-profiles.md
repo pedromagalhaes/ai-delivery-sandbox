@@ -5,22 +5,22 @@ model and provider. Agent choice is independent of the [stack](stack-profiles.md
 
 | Profile | CLI | Model | Proxy operation |
 | --- | --- | --- | --- |
-| `claude-code` (default) | Claude Code 2.1.352 | `claude-haiku-5-5` | Anthropic messages and token counts |
-| `codex` (opt-in) | Codex CLI 0.179.0 | `gpt-5.3-codex` | OpenAI Responses |
+| `claude-code` (opt-in) | Claude Code 2.1.352 | `claude-haiku-5-5` | Anthropic messages and token counts |
+| `codex` (default) | Codex CLI 0.179.0 | `gpt-5.3-codex` | OpenAI Responses |
 
 ## Select one agent
 
 In **Jira target delivery**, choose **project** to respect the pinned
-`nau.config.yml`. Omitting `agent` selects Claude Code. The owner can override
+`nau.config.yml`. Omitting `agent` selects Codex with OpenAI. The owner can override
 the choice for one run with **codex** or **claude-code**. Start in **access**
 mode. It checks the target, profile and GitHub App without contacting Jira
-or either model provider. A project can request Codex with this example.
+or either model provider. To opt into Claude Code for a project, use this example.
 
 ```yaml
 version: 1
 stack: vue
 profile: web
-agent: codex
+agent: claude-code
 ```
 
 The target cannot supply a model, endpoint, credential, tool list or budget.

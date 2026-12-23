@@ -27,9 +27,14 @@ it('starts Codex in a fresh home outside the checkout', () => {
   }
 })
 
-it('preserves the default and only accepts reviewed agents', () => {
-  expect(readConfig(config).agent).toEqual(agentProfile('claude-code'))
-  expect(agentProfile().model).toBe('claude-haiku-5-5')
+it('defaults to Codex and accepts Claude Code explicitly', () => {
+  expect(readConfig(config).agent).toEqual(agentProfile('codex'))
+  expect(agentProfile().model).toBe('gpt-5.3-codex')
+  expect(readConfig(config + 'agent: claude-code').agent).toMatchObject({
+    name: 'claude-code',
+    model: 'claude-haiku-5-5',
+    provider: 'anthropic',
+  })
   expect(readConfig(config + 'agent: codex').agent).toMatchObject({
     name: 'codex',
     model: 'gpt-5.3-codex',

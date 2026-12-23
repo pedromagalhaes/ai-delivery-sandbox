@@ -18,7 +18,8 @@ const ticket = {
 }
 const change = { actor: 'reviewer', id: '123', created: ticket.updated }
 const now = Date.parse(ticket.updated) + 500
-const enabled = 'NAU-4:123:nau-web'
+const claudeApproval = 'NAU-4:123:nau-web'
+const enabled = claudeApproval + ':codex'
 const sha = 'a'.repeat(40)
 const claim = 'approvals/NAU-4-123.json'
 afterEach(() => {
@@ -27,6 +28,10 @@ afterEach(() => {
 
 it('binds a private prompt to the exact Jira transition and target', () => {
   const plan = authorize(ticket, change, 'reviewer', 'nau-web', '123', enabled, now)
+  expect(plan.prompt).toContain('nau list')
+  expect(() =>
+    authorize(ticket, change, 'reviewer', 'nau-web', '123', claudeApproval, now),
+  ).toThrow('approval mismatch')
   expect(plan.claim).toBe(claim)
   expect(plan.prompt).toContain(ticket.description)
   expect(plan.plan.repository).toBe('pedromagalhaes/nau-web')
@@ -34,9 +39,9 @@ it('binds a private prompt to the exact Jira transition and target', () => {
 
 it.each([
   ['reviewer', 'nau-web', '123', '', now],
-  ['reviewer', 'nau-web', '122', 'NAU-4:122:nau-web', now],
-  ['reviewer', 'nau-lib-ui', '123', 'NAU-4:123:nau-lib-ui', now],
-  ['reviewer', 'nau-web', '123', 'NAU-5:123:nau-web', now],
+  ['reviewer', 'nau-web', '122', 'NAU-4:122:nau-web:codex', now],
+  ['reviewer', 'nau-lib-ui', '123', 'NAU-4:123:nau-lib-ui:codex', now],
+  ['reviewer', 'nau-web', '123', 'NAU-5:123:nau-web:codex', now],
   ['someone', 'nau-web', '123', enabled, now],
   ['reviewer', 'nau-web', '123', enabled, now + 900000],
 ] as const)(
@@ -163,9 +168,10 @@ it('limits each installation token to its operation', () => {
 it('requires a separate Codex authorization for the same single-use claim', () => {
   const approve = (value: string, agent: string) =>
     authorize(ticket, change, 'reviewer', 'nau-web', '123', value, now, agent)
-  expect(() => approve(enabled, 'codex')).toThrow('approval mismatch')
-  expect(() => approve(enabled + ':codex', 'claude-code')).toThrow('approval mismatch')
-  const delivery = approve(enabled + ':codex', 'codex')
+  expect(() => approve(claudeApproval, 'codex')).toThrow('approval mismatch')
+  expect(() => approve(enabled, 'claude-code')).toThrow('approval mismatch')
+  expect(approve(claudeApproval, 'claude-code').prompt).toContain('.agent/result.json')
+  const delivery = approve(enabled, 'codex')
   expect(delivery.claim).toBe(claim)
   expect(delivery.prompt).toContain('nau list')
   expect(delivery.prompt).not.toContain('.agent/result.json')

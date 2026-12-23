@@ -26,7 +26,7 @@ docker pull --quiet "$IMAGE" >/dev/null
 # An internal network has no route out; only the proxy is also on the default bridge.
 docker network create --internal "$NET" >/dev/null
 
-case "${AGENT_PROFILE:-claude-code}" in
+case "${AGENT_PROFILE:-codex}" in
   claude-code)
     PROXY_CLI=model-proxy-cli.ts
     KEY_NAME=ANTHROPIC_API_KEY

@@ -9,9 +9,9 @@ on:
         options: [nau-web, nau-lib-ui, nau-lib-core]
         required: true
       agent:
-        description: Agent override (project defaults to Claude Code)
+        description: Agent override (project defaults to Codex with OpenAI unless configured)
         type: choice
-        options: [project, claude-code, codex]
+        options: [project, codex, claude-code]
         default: project
         required: true
       mode:

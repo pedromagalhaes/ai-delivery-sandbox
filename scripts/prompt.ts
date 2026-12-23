@@ -1,10 +1,11 @@
+import { defaultAgent } from './agent-profiles.ts'
 import schema from './result-schema.json' with { type: 'json' }
 import { targetPlan } from './targets.ts'
 import type { DeliveryTicket } from './delivery-ticket.ts'
 
 export const RESULT_PATH = '.agent/result.json'
 
-export function buildPrompt(ticket: DeliveryTicket, agent = 'claude-code'): string {
+export function buildPrompt(ticket: DeliveryTicket, agent: string = defaultAgent): string {
   const target = targetPlan(ticket.requestedTarget ?? '')
   const scope = `Work only in ${target.repository}. Use the approved ${target.stack} / ${target.profile} profile. Never edit nau.config.yml. For implementation, run each check separately: ${target.agentCommands.join(', ')}.`
   const codex = agent === 'codex'
