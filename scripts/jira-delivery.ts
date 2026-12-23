@@ -4,6 +4,7 @@ import { deliveryTicket, type JiraIssue } from './delivery-ticket.ts'
 import { platform } from './platform.ts'
 import { validKey, type latestJiraChange } from './jira.ts'
 import { buildPrompt } from './prompt.ts'
+import { analysisPrompt } from './requirements.ts'
 import { targetPlan } from './targets.ts'
 import { parseAgentResult, parseCliOutput } from './report.ts'
 
@@ -29,6 +30,7 @@ export function authorize(
     throw new Error('Delivery approval mismatch')
   return {
     plan,
+    analysis: analysisPrompt(deliveryTicket(ticket)),
     prompt: buildPrompt(deliveryTicket(ticket), agent),
     claim: 'approvals/' + ticket.key + '-' + change.id + '.json',
   }
@@ -53,7 +55,7 @@ export async function claimOnce(path: string, token: string, sha: string) {
     throw new Error('Approval not reserved (HTTP ' + response.status + ')')
 }
 
-export function publicResult(result: string, cli: string) {
+export function publicResult(result: string, cli: string, analysis?: string) {
   const parsed = parseAgentResult(result)
   const decision = parsed?.decision
   const run = JSON.parse(cli)
@@ -64,11 +66,20 @@ export function publicResult(result: string, cli: string) {
     run.subtype !== 'success'
   )
     throw new Error('No successful agent result')
+  const metrics = parseCliOutput(cli)
+  if (analysis) {
+    const first = parseCliOutput(analysis)
+    for (const key of ['turns', 'costUsd', 'durationMs'] as const) {
+      const a = first[key]
+      const b = metrics[key]
+      metrics[key] = a === null || b === null ? null : a + b
+    }
+  }
   return {
     decision,
     ...(parsed.scopeReason ? { scopeReason: parsed.scopeReason } : {}),
     ...(parsed.needsInfoReason ? { needsInfoReason: parsed.needsInfoReason } : {}),
-    ...parseCliOutput(cli),
+    ...metrics,
   }
 }
 

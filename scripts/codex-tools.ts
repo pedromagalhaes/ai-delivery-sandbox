@@ -18,6 +18,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (method === 'tools/list') send({ result: { tools } })
   else if (method === 'tools/call') {
     try {
+      if (process.env.NAU_PHASE === 'analysis') throw new Error('Analysis has no workspace')
       const text = runTool('/work', commands, params.name, params.arguments)
       send({ result: { content: [{ type: 'text', text }] } })
     } catch {

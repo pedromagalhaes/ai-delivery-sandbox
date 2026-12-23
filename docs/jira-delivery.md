@@ -8,6 +8,26 @@ is a separate owner dispatch on the sandbox main branch. Use fictional data only
 
 Check the [stack profile](stack-profiles.md) against the target before dispatch. A missing or mismatched declaration blocks access and delivery before a claim.
 
+## AI Requirements Analysis
+
+Only a paid delivery with a valid approval and a reserved revision runs
+analysis. A separate container receives the ticket and an empty read-only
+workspace. The selected agent extracts the goal, constraints, testable
+criteria and verification suggestions from natural language or legacy fields.
+The runner validates the result before mounting project files.
+
+| Decision | Effect |
+|---|---|
+| `ready` | Require a non-empty criterion and no questions. Start implementation with the original ticket and untrusted analysis. |
+| `needs_info` | Require a reason and questions. Stop before editing. Clarify the ticket and renew approval. |
+| `out_of_scope` | Require a reason. Stop before editing. |
+
+Malformed output fails closed. Analysis cannot select another repository,
+approve work or set risk. Both phases share one proxy, one request and cost
+budget and a combined 15-minute timeout. Analysis consumes part of that budget.
+Only the decision and bounded reasons are public, never the detailed analysis
+or questions. The workflow does not post comments to Jira.
+
 ## Verify the target revision
 
 The controller uses the job's built-in GitHub token with `contents: read`

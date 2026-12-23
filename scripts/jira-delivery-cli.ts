@@ -1,6 +1,7 @@
 import { codexResult } from './codex-result.ts'
+import { analysisSchema } from './requirements.ts'
 import { agentProfile } from './agent-profiles.ts'
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { authorize, claimOnce, deliveryReport, publicResult, sandbox } from './jira-delivery.ts'
 import { readJiraIssue, latestJiraChange } from './jira.ts'
 import { resolveTarget, targetPlan, verifyTargetRevision } from './targets.ts'
@@ -51,6 +52,8 @@ if (mode === 'pin') {
   await verifyTargetRevision(target, required('GITHUB_TOKEN'), sha)
   if (mode === 'claim') await claimOnce(approval.claim, required('GH_TOKEN'), sha)
   if (mode === 'prepare') {
+    writeFileSync(temp + '/analysis.md', approval.analysis, { mode: 0o600, flag: 'wx' })
+    writeFileSync(temp + '/analysis-schema.json', JSON.stringify(analysisSchema), { flag: 'wx' })
     writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })
     writeFileSync(temp + '/agent-commands', plan.agentCommands.join('\n') + '\n', { flag: 'wx' })
   }
@@ -59,7 +62,13 @@ if (mode === 'pin') {
   const metadata =
     agentProfile(required('AGENT_PROFILE')).name === 'codex'
       ? codexResult(read('agent-run.json'), read('proxy-log.jsonl'), read('duration-ms'))
-      : publicResult(read('result.json'), read('agent-run.json'))
+      : publicResult(
+          read('result.json'),
+          read('agent-run.json'),
+          existsSync(temp + '/agent-output/implementation.md')
+            ? read('analysis-run.json')
+            : undefined,
+        )
   output('decision', metadata.decision)
   output('metrics', JSON.stringify(metadata))
 } else if (mode === 'report') {
