@@ -269,6 +269,11 @@ it('only outputs trusted target metadata and the receipt for a verified transiti
       Response.json({ ref: 'refs/heads/main', object: { type: 'commit', sha } }),
     )
   await import('../jira-cli.ts')
+  expect(request).toHaveBeenNthCalledWith(
+    4,
+    'https://api.github.com/repos/pedromagalhaes/nau-web/git/ref/heads/main',
+    expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer mock' }) }),
+  )
   expect(String(request.mock.calls[2]![0])).toBe(
     'https://api.github.com/repos/owner/demo/actions/artifacts?name=jira-dry-run-NAU-4-123',
   )

@@ -107,7 +107,7 @@ it('routes an approved client Jira request only to the client branch and agent',
   expect(readConfig('version: 1\nstack: react\nprofile: web').agent.name).toBe('claude-code')
   expect(() => agentProfile('codex')).toThrow('Unsupported agent')
   expect(() => targetPlan('nau-web')).toThrow('Unknown target')
-  expect((await resolveTarget('storefront')).sha).toBe(sha)
+  expect((await resolveTarget('storefront', 'mock')).sha).toBe(sha)
   expect(request.mock.calls[1]?.[0]).toBe(
     'https://api.github.com/repos/example-team/storefront/git/ref/heads/trunk',
   )

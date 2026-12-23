@@ -40,7 +40,7 @@ if (JIRA_MODE === 'transition') {
     console.log('Delivery dry run:', result.outcome)
     if (result.outcome === 'prepared') {
       if (!process.env.GITHUB_OUTPUT) throw new Error('Missing Actions output')
-      const target = await resolveTarget(result.target)
+      const target = await resolveTarget(result.target, process.env.GITHUB_TOKEN)
       console.log('Pinned target:', target.repository, target.sha)
       appendFileSync(
         process.env.GITHUB_OUTPUT,

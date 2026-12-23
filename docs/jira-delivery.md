@@ -8,6 +8,17 @@ is a separate owner dispatch on the sandbox main branch. Use fictional data only
 
 Check the [stack profile](stack-profiles.md) against the target before dispatch. A missing or mismatched declaration blocks access and delivery before a claim.
 
+## Verify the target revision
+
+The controller uses the job's built-in GitHub token with `contents: read`
+to look up the configured branch of a public target. Only the pin, claim,
+prepare and pre-publication recheck steps receive it as `GITHUB_TOKEN`.
+The claim writer stays separate. The sealed agent receives neither token.
+A missing token, redirect, failed lookup, malformed ref or changed commit
+stops delivery. There is no anonymous retry. HTTP 429 and HTTP 403 with
+zero remaining requests are marked as rate limited. A 403 alone does
+not establish the cause. Private targets remain unsupported.
+
 ## Prepare the App
 
 1. Open [installed GitHub Apps](https://github.com/settings/installations) and

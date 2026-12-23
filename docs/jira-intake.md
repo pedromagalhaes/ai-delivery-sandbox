@@ -123,7 +123,7 @@ Automation continues to call only the read-only workflow.
 The [site baseline run](https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/50826396445) passed for NAU-4. It did not trigger a paid delivery.
 
 For a prepared transition, intake resolves the public GitHub `main` ref under
-`pedromagalhaes` and reports the repository and commit SHA. A failed lookup
+`pedromagalhaes` using the read-only workflow token and reports the repository and commit SHA. A failed lookup
 stops the run. Preview, duplicate and unassigned requests skip target checks.
 
 The **Check target baseline** job checks out the pipeline and the pinned

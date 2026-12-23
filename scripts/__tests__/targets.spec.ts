@@ -2,7 +2,13 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { evaluate, type FileChange, type Policy } from '../gate.ts'
-import { isTarget, resolveTarget, targetPlan, targetPolicy } from '../targets.ts'
+import {
+  isTarget,
+  resolveTarget,
+  targetPlan,
+  targetPolicy,
+  verifyTargetRevision,
+} from '../targets.ts'
 
 const shared = JSON.parse(
   readFileSync(new URL('../../policy/policy.json', import.meta.url), 'utf8'),
@@ -27,14 +33,14 @@ it.each(['nau-web', 'nau-lib-ui', 'nau-lib-core'])(
   async (name) => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(ref))
     vi.stubGlobal('fetch', request)
-    const plan = await resolveTarget(name)
+    const plan = await resolveTarget(name, 'mock')
     expect(plan.repository).toBe('pedromagalhaes/' + name)
     expect(plan.sha).toBe(sha)
     expect(request).toHaveBeenCalledWith(
       'https://api.github.com/repos/pedromagalhaes/' + name + '/git/ref/heads/main',
       expect.objectContaining({
         redirect: 'error',
-        headers: { Accept: 'application/vnd.github+json' },
+        headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer mock' },
       }),
     )
     const web = name === 'nau-web'
@@ -67,7 +73,7 @@ it('rejects unknown owners, paths and inherited keys before making requests', as
   ]) {
     expect(isTarget(name)).toBe(false)
     expect(() => targetPlan(name)).toThrow('Unknown target')
-    await expect(resolveTarget(name)).rejects.toThrow('Unknown target')
+    await expect(resolveTarget(name, 'mock')).rejects.toThrow('Unknown target')
   }
   expect(request).not.toHaveBeenCalled()
 })
@@ -82,9 +88,9 @@ it('does not fall back to a branch on lookup failure or a malformed ref', async 
       Response.json({ ...ref, object: { type: 'commit', sha: sha + '\nx=1' } }),
     )
   vi.stubGlobal('fetch', request)
-  await expect(resolveTarget('nau-web')).rejects.toThrow('Target revision HTTP 404')
+  await expect(resolveTarget('nau-web', 'mock')).rejects.toThrow('Target revision HTTP 404')
   for (let i = 0; i < 3; i++)
-    await expect(resolveTarget('nau-web')).rejects.toThrow('Invalid target revision')
+    await expect(resolveTarget('nau-web', 'mock')).rejects.toThrow('Invalid target revision')
 })
 
 it.each([
@@ -148,3 +154,44 @@ it('protects the profile declaration and detects removed JSX and TSX assertions'
     ).toBe('R2')
   }
 })
+
+it('rejects missing read access before making a request', async () => {
+  const request = vi.fn<typeof fetch>()
+  vi.stubGlobal('fetch', request)
+  for (const token of [undefined, '', '  '])
+    await expect(resolveTarget('nau-web', token)).rejects.toThrow('Missing target read token')
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('checks the live commit on every recheck and blocks a moved branch', async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(ref))
+    .mockResolvedValueOnce(
+      Response.json({ ...ref, object: { type: 'commit', sha: 'b'.repeat(40) } }),
+    )
+  vi.stubGlobal('fetch', request)
+  await verifyTargetRevision('nau-web', 'mock', sha)
+  await expect(verifyTargetRevision('nau-web', 'mock', sha)).rejects.toThrow('Target branch moved')
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  [401, '10', 'Target revision HTTP 401'],
+  [403, '10', 'Target revision HTTP 403'],
+  [403, '0', 'Target revision HTTP 403 (rate limited)'],
+  [429, '10', 'Target revision HTTP 429 (rate limited)'],
+] as const)(
+  'reports HTTP %i with %s remaining without exposing request or response data',
+  async (status, remaining, message) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('private response', {
+        status,
+        headers: { 'x-ratelimit-remaining': remaining },
+      }),
+    )
+    vi.stubGlobal('fetch', request)
+    await expect(resolveTarget('nau-web', 'mock')).rejects.toMatchObject({ message })
+    expect(request).toHaveBeenCalledTimes(1)
+  },
+)

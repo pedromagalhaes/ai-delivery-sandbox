@@ -3,7 +3,7 @@ import { agentProfile } from './agent-profiles.ts'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { authorize, claimOnce, deliveryReport, publicResult, sandbox } from './jira-delivery.ts'
 import { readJiraIssue, latestJiraChange } from './jira.ts'
-import { resolveTarget, targetPlan } from './targets.ts'
+import { resolveTarget, targetPlan, verifyTargetRevision } from './targets.ts'
 import { platform, verifyController } from './platform.ts'
 
 function required(name: string) {
@@ -21,7 +21,7 @@ const plan = targetPlan(target)
 const temp = required('RUNNER_TEMP')
 verifyController(process.env, 'delivery')
 if (mode === 'pin') {
-  const pinned = await resolveTarget(target)
+  const pinned = await resolveTarget(target, required('GITHUB_TOKEN'))
   output('target', plan.name)
   output('branch', platform.defaultBranch)
   output('app', platform.appSlug)
@@ -48,7 +48,7 @@ if (mode === 'pin') {
     agentProfile(required('AGENT_PROFILE')).name,
   )
   const sha = required('BASE_SHA')
-  if ((await resolveTarget(target)).sha !== sha) throw new Error('Target branch moved')
+  await verifyTargetRevision(target, required('GITHUB_TOKEN'), sha)
   if (mode === 'claim') await claimOnce(approval.claim, required('GH_TOKEN'), sha)
   if (mode === 'prepare') {
     writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })

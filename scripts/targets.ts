@@ -40,17 +40,23 @@ export function targetPolicy(name: string, shared: Policy): Policy {
   }
 }
 
-export async function resolveTarget(name: string) {
+export async function resolveTarget(name: string, token: string | undefined) {
   const plan = targetPlan(name)
+  if (!token?.trim()) throw new Error('Missing target read token')
   const response = await fetch(
     'https://api.github.com/repos/' + plan.repository + '/git/ref/heads/' + platform.defaultBranch,
     {
-      headers: { Accept: 'application/vnd.github+json' },
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token },
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     },
   )
-  if (!response.ok) throw new Error('Target revision HTTP ' + response.status)
+  if (!response.ok) {
+    const limited =
+      response.status === 429 ||
+      (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')
+    throw new Error('Target revision HTTP ' + response.status + (limited ? ' (rate limited)' : ''))
+  }
   const ref = await response.json()
   const sha = ref?.object?.sha
   if (
@@ -62,4 +68,9 @@ export async function resolveTarget(name: string) {
     throw new Error('Invalid target revision')
   }
   return { ...plan, sha }
+}
+
+export async function verifyTargetRevision(name: string, token: string, expectedSha: string) {
+  const current = await resolveTarget(name, token)
+  if (current.sha !== expectedSha) throw new Error('Target branch moved')
 }
