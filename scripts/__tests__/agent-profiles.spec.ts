@@ -87,6 +87,7 @@ it('takes metrics only from the isolated proxy and runner', () => {
   const result = JSON.stringify({
     decision: 'implement',
     scopeReason: 'none',
+    needsInfoReason: 'none',
     summary: 'private',
     acceptance_criteria: [],
     changes: [],
@@ -126,20 +127,38 @@ it('keeps the proxy key outside the sealed agent for both profiles', () => {
 })
 
 it('keeps only the scope code from a structured Codex refusal', () => {
-  const result = (scopeReason: unknown, decision = 'out_of_scope') =>
+  const result = (
+    scopeReason: unknown,
+    decision = 'out_of_scope',
+    needsInfoReason: unknown = 'none',
+  ) =>
     codexResult(
       JSON.stringify({
         decision,
         scopeReason,
+        needsInfoReason,
         summary: 'private',
         acceptance_criteria: [],
         changes: [],
-        questions: [],
+        questions: ['private question'],
         notes: ['private'],
         not_verified: [],
       }),
       JSON.stringify({ model: 'gpt-5.3-codex', request: 1, spentUsd: 0.02 }),
       '123',
+    )
+  expect(result('none', 'needs_info', 'test_change_required')).toEqual({
+    decision: 'needs_info',
+    needsInfoReason: 'test_change_required',
+    turns: null,
+    costUsd: 0.02,
+    durationMs: 123,
+  })
+  for (const reason of ['private text', ['coverage_unclear'], null])
+    expect(() => result('none', 'needs_info', reason)).toThrow('Invalid Codex decision')
+  for (const decision of ['implement', 'out_of_scope'])
+    expect(() => result('none', decision, 'coverage_unclear')).toThrow(
+      'Inconsistent needs_info reason',
     )
   expect(result('forbidden_path')).toEqual({
     decision: 'out_of_scope',

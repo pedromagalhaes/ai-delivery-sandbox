@@ -18,6 +18,18 @@
         "policy_conflict"
       ]
     },
+    "needsInfoReason": {
+      "type": "string",
+      "enum": [
+        "none",
+        "missing_criteria",
+        "conflicting_criteria",
+        "ambiguous_target",
+        "coverage_unclear",
+        "test_change_required",
+        "unspecified"
+      ]
+    },
     "summary": {
       "type": "string"
     },
@@ -55,6 +67,7 @@
   "required": [
     "decision",
     "scopeReason",
+    "needsInfoReason",
     "summary",
     "acceptance_criteria",
     "changes",

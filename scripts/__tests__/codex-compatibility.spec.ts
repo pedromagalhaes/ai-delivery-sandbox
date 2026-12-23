@@ -26,7 +26,7 @@ it('reserves less than ten cents across all six fixed requests', () => {
     expect(r).toMatchObject({
       model: 'gpt-5.3-codex',
       store: false,
-      max_output_tokens: index === 0 ? 384 : 512,
+      max_output_tokens: index === 0 ? 256 : 512,
     })
   expect(
     cases.reduce(

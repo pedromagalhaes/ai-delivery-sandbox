@@ -87,11 +87,24 @@ but PR creation fails, inspect the branch manually.
 
 The site reads the public delivery record from `run-log/runs` using the Jira
 key, target, PR number and operational metadata. The title, description,
-criteria, free-text result and prompt stay out of the record. Only
-`out_of_scope` includes `scopeReason`, an agent classification from
-`scripts/result-schema.json`. A missing or unusable reason on an otherwise
-accepted refusal becomes `unspecified`. Requester-resolvable ambiguity uses
-`needs_info`. Neither classification grants permission to publish a change. Infrastructure
+criteria, questions, free-text result and prompt stay out of the record.
+`out_of_scope` includes only `scopeReason` and `needs_info` includes only
+`needsInfoReason`. These codes describe the agent's assessment.
+
+| Clarification code | Meaning |
+|---|---|
+| `missing_criteria` | A required outcome is missing. |
+| `conflicting_criteria` | The acceptance criteria contradict each other. |
+| `ambiguous_target` | The requested change could apply to several items. |
+| `coverage_unclear` | The agent could not establish whether existing tests cover the change. |
+| `test_change_required` | The agent identified a necessary test edit that the ticket excludes. |
+| `unspecified` | No more specific code is available. |
+
+Both agents use `none` for inapplicable fields. Conflicting reasons invalidate
+the result. Codex requires both enums from `scripts/result-schema.json`.
+A missing or unusable reason on an otherwise accepted decision becomes
+`unspecified`. Older records may omit the field. Neither classification
+grants permission to publish a change. Infrastructure
 failures before publication may leave only the approval claim and Actions logs.
 
 ## After a proposal opens

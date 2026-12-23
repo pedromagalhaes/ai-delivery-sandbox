@@ -1,19 +1,22 @@
 import schema from './result-schema.json' with { type: 'json' }
 
-export function publicScope(decision: string, reason: unknown) {
-  if (decision !== 'out_of_scope') {
-    if (reason !== undefined && reason !== 'none') throw new Error('Inconsistent scope reason')
-    return {}
-  }
-  const known =
-    typeof reason === 'string' &&
-    reason !== 'none' &&
-    schema.properties.scopeReason.enum.includes(reason)
-  return { scopeReason: known ? reason : 'unspecified' }
+export function publicReasons(decision: string, scopeReason: unknown, needsInfoReason: unknown) {
+  if (decision !== 'out_of_scope' && scopeReason !== undefined && scopeReason !== 'none')
+    throw new Error('Inconsistent scope reason')
+  if (decision !== 'needs_info' && needsInfoReason !== undefined && needsInfoReason !== 'none')
+    throw new Error('Inconsistent needs_info reason')
+  const bounded = (value: unknown, allowed: string[]) =>
+    typeof value === 'string' && value !== 'none' && allowed.includes(value) ? value : 'unspecified'
+  if (decision === 'out_of_scope')
+    return { scopeReason: bounded(scopeReason, schema.properties.scopeReason.enum) }
+  if (decision === 'needs_info')
+    return { needsInfoReason: bounded(needsInfoReason, schema.properties.needsInfoReason.enum) }
+  return {}
 }
 
 export interface AgentResult {
   scopeReason?: string
+  needsInfoReason?: string
   decision: 'implement' | 'needs_info' | 'out_of_scope'
   summary: string
   acceptance_criteria: string[]
@@ -60,7 +63,7 @@ export function parseAgentResult(raw: string | null): AgentResult | null {
     )
       return null
     return {
-      ...publicScope(data.decision, data.scopeReason),
+      ...publicReasons(data.decision, data.scopeReason, data.needsInfoReason),
       decision: data.decision as AgentResult['decision'],
       summary: typeof data.summary === 'string' ? data.summary : '',
       acceptance_criteria: list(data.acceptance_criteria),

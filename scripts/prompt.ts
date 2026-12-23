@@ -38,9 +38,10 @@ Never skip required checks or weaken tests.
 
 Decide one of:
 - "implement": the request is clear, fits AGENTS.md and needs no forbidden path. Make the smallest change that does it, in every locale, with a unit test for bug fixes. Run the approved checks and fix what fails within scope.
-- "needs_info": the requester can resolve missing or contradictory criteria, including a file restriction that prevents a required test change. Don't change any files. Ask specific questions the requester can answer without technical knowledge.
-- "out_of_scope": the change itself requires a forbidden path, dependency change, new external resource, deployment, another repository or otherwise violates mandatory policy. Choose the most specific scopeReason, using policy_conflict only as a last resort. Use none for all other decisions. Don't change any files. Explain why in plain language.
+- "needs_info": the requester can resolve missing or contradictory criteria, including a file restriction that prevents a required test change. Set needsInfoReason to the most specific applicable code. Use coverage_unclear if coverage cannot be verified, test_change_required only if a necessary test edit is excluded, and unspecified only as a last resort. Don't change any files. Ask specific questions the requester can answer without technical knowledge.
+- "out_of_scope": the change itself requires a forbidden path, dependency change, new external resource, deployment, another repository or otherwise violates mandatory policy. Choose the most specific scopeReason, using policy_conflict only as a last resort. Don't change any files. Explain why in plain language.
 
+Set scopeReason to none unless out_of_scope and needsInfoReason to none unless needs_info.
 Only implement a valid subset if it independently meets the acceptance criteria. Explain omitted extras in "notes".
 
 ${edit} The command runner only accepts the exact pnpm commands from AGENTS.md, each run on its own: no cd, pipes, &&, redirects or other programs. If a command is denied, check its form and run it again as a plain command.
@@ -51,6 +52,7 @@ ${finish} exactly this JSON shape:
 {
   "decision": "implement" | "needs_info" | "out_of_scope",
   "scopeReason": ${schema.properties.scopeReason.enum.map((code) => JSON.stringify(code)).join(' | ')},
+  "needsInfoReason": ${schema.properties.needsInfoReason.enum.map((code) => JSON.stringify(code)).join(' | ')},
   "summary": "one or two sentences for the requester, in plain language",
   "acceptance_criteria": ["what must be true for the ticket to be done"],
   "changes": ["file: what changed and why"],
