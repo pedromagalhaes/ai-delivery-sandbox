@@ -105,14 +105,19 @@ it('uses the controller file from its own checkout even when publishing in the t
       '-e',
       `
     process.argv[2] = 'pin'
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, options) => {
+      if(options.headers.Authorization !== 'Bearer mock') throw new Error('Unexpected authorization')
       if(url !== 'https://api.github.com/repos/example-team/storefront/git/ref/heads/trunk') throw new Error('Unexpected request')
       return Response.json({ref:'refs/heads/trunk',object:{type:'commit',sha:'a'.repeat(40)}})
     }
     await import('./controller/scripts/jira-delivery-cli.ts')
   `,
     ],
-    { cwd: root, env: { ...env, GITHUB_OUTPUT: output, RUNNER_TEMP: root }, encoding: 'utf8' },
+    {
+      cwd: root,
+      env: { ...env, GITHUB_TOKEN: 'mock', GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+      encoding: 'utf8',
+    },
   )
   expect(pin.status).toBe(0)
   expect(readFileSync(output, 'utf8').trim().split('\n')).toEqual([

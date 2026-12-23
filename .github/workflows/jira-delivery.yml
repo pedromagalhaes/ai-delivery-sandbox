@@ -74,6 +74,8 @@ jobs:
           echo 'Only public demo deliveries are permitted.'
           exit 1
       - id: pin
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node pipeline/scripts/jira-delivery-cli.ts pin
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -139,6 +141,7 @@ jobs:
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
           DELIVERY_APPROVAL: ${{ vars.JIRA_DELIVERY_APPROVAL }}
         run: node pipeline/scripts/jira-delivery-cli.ts claim
 
@@ -198,6 +201,7 @@ jobs:
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
           DELIVERY_APPROVAL: ${{ vars.JIRA_DELIVERY_APPROVAL }}
         run: node pipeline/scripts/jira-delivery-cli.ts prepare
       - name: Run the sealed agent
@@ -411,6 +415,7 @@ jobs:
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
           JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
           DELIVERY_APPROVAL: ${{ vars.JIRA_DELIVERY_APPROVAL }}
         run: node pipeline/scripts/jira-delivery-cli.ts recheck
       - id: log
