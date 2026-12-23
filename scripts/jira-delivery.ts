@@ -10,6 +10,44 @@ import { parseAgentResult, parseCliOutput } from './report.ts'
 
 export const sandbox = platform.repository
 
+type Reservation = {
+  runId: string
+  baseSha: string
+  approval: string
+  revision: string
+}
+
+export function reservationReceipt(binding: Reservation, reservedAt: number) {
+  if (
+    !/^[1-9]\d*$/.test(binding.runId) ||
+    !/^[a-f0-9]{40}$/.test(binding.baseSha) ||
+    !Number.isSafeInteger(reservedAt) ||
+    reservedAt <= 0
+  )
+    throw new Error('Invalid delivery reservation')
+  return JSON.stringify({
+    runId: binding.runId,
+    baseSha: binding.baseSha,
+    approval: binding.approval,
+    revision: binding.revision,
+    reservedAt,
+  })
+}
+
+export function publicationTime(receipt: string, binding: Reservation, now: number) {
+  let reservedAt
+  try {
+    reservedAt = JSON.parse(receipt)?.reservedAt
+  } catch {
+    throw new Error('Invalid delivery reservation')
+  }
+  if (receipt !== reservationReceipt(binding, reservedAt))
+    throw new Error('Delivery reservation mismatch')
+  if (!Number.isSafeInteger(now) || now < reservedAt || now - reservedAt > 30 * 60_000)
+    throw new Error('Delivery publication window expired')
+  return reservedAt
+}
+
 export function authorize(
   ticket: JiraIssue,
   change: Awaited<ReturnType<typeof latestJiraChange>>,
