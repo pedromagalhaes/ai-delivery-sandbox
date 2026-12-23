@@ -1,0 +1,43 @@
+{
+  "source": "jira",
+  "ticket": "NAU-7",
+  "targetRepo": "nau-web",
+  "baseSha": "023400134749d6d427373a4eaf6c577328feac5e",
+  "model": "gpt-5.3-codex",
+  "createdAt": "2026-12-23T18:03:17.306Z",
+  "runUrl": "https://github.com/pedromagalhaes/ai-delivery-sandbox/actions/runs/51399806222",
+  "decision": "implement",
+  "turns": null,
+  "costUsd": 0.21916265,
+  "durationMs": 216094,
+  "outcome": "pr",
+  "risk": "R1",
+  "checks": [
+    {
+      "name": "lint",
+      "passed": true
+    },
+    {
+      "name": "format:check",
+      "passed": true
+    },
+    {
+      "name": "type-check",
+      "passed": true
+    },
+    {
+      "name": "test",
+      "passed": true
+    },
+    {
+      "name": "build-only",
+      "passed": true
+    },
+    {
+      "name": "test:e2e",
+      "passed": true
+    }
+  ],
+  "prNumber": 26,
+  "prUrl": "https://github.com/pedromagalhaes/nau-web/pull/26"
+}
