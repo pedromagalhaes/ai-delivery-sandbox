@@ -35,6 +35,10 @@ it('reserves less than ten cents across all six fixed requests', () => {
     ),
   ).toBeLessThan(0.1)
   expect(requests[0].stream).toBeUndefined()
+  expect(requests[0].input).toBe('Reply OK.')
+  expect(requests[1].input).toBe(requests[0].input)
+  expect(requests[2].input).toContain('No tools.')
+  expect(requests[5].input[1].content[0].text).toBe(requests[2].input)
   expect(requests[1]).toMatchObject({ stream: true, reasoning: { effort: 'low' } })
   expect(requests[2].text.format).toMatchObject({ type: 'json_schema', strict: true })
   expect(requests[3].tools.map((t: { name: string }) => t.name)).toEqual([

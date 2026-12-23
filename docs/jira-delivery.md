@@ -119,8 +119,16 @@ but PR creation fails, inspect the branch manually.
 The site reads the public delivery record from `run-log/runs` using the Jira
 key, target, PR number and operational metadata. The title, description,
 criteria, questions, free-text result and prompt stay out of the record.
-`out_of_scope` includes only `scopeReason` and `needs_info` includes only
-`needsInfoReason`. These codes describe the agent's assessment.
+`out_of_scope` includes `scopeReason`. For `needs_info`, the runner records
+`needsInfoReason` and derives `needsInfoPhase` from the private implementation
+prompt created after a validated `ready` decision. The phase is `analysis`
+before that point and `implementation` afterwards. A ready analysis does
+not guarantee the change is feasible in the repository.
+
+The Actions summary shows a suggested question from a fixed
+[catalogue](../scripts/clarification.ts). It describes the selected category,
+not the agent's original words. No additional model call is made. Do not infer
+a specific question from an older `unspecified` result.
 
 The agent runs the commands assigned by the stack profile. For web targets,
 the pipeline runs `pnpm test:e2e` separately after the gate. This check is
@@ -141,6 +149,14 @@ The gate evaluates the actual diff.
 | `ambiguous_target` | The requested change could apply to several items. |
 | `coverage_unclear` | The agent could not establish whether existing tests cover the change. |
 | `test_change_required` | The agent identified a necessary test edit that the ticket excludes. |
+| `data_source` | The source of a required value is unclear. |
+| `filter_interaction` | The behaviour of combined filters or reset is unclear. |
+| `empty_state` | The expected behaviour for missing data or no results is unclear. |
+| `responsive_layout` | The layout on smaller screens needs clarification. |
+| `localization` | The intended wording or translation is unclear. |
+| `shared_component` | The required behaviour may depend on a shared component's API. |
+| `scope_boundary` | A smaller permitted outcome needs to be agreed. |
+| `missing_reference` | Required information is available only in an inaccessible reference. |
 | `unspecified` | No more specific code is available. |
 
 Both agents use `none` for inapplicable fields. Conflicting reasons invalidate
