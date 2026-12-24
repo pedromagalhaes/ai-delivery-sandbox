@@ -1,3 +1,4 @@
+import { manualQA, requireManualTicket } from './manual-qa.ts'
 import { publicBlockRules } from './gate.ts'
 import { approvalValue, defaultAgent } from './agent-profiles.ts'
 import { approvalMarker } from './jira-dry-run.ts'
@@ -58,19 +59,21 @@ export function authorize(
   enabled: string,
   now = Date.now(),
   agent: string = defaultAgent,
+  manual = false,
 ) {
   approvalMarker(ticket, change, approver, now)
   const plan = targetPlan(target)
-  if (
-    change.id !== changeId ||
-    ticket.requestedTarget !== plan.name ||
-    enabled !== approvalValue(ticket.key, changeId, target, agent)
-  )
+  if (manual) requireManualTicket(ticket)
+  else if (ticket.title === manualQA.title) throw new Error('Manual QA requires explicit mode')
+  const expected = manual
+    ? [ticket.key, changeId, target, 'manual-qa', manualQA.id].join(':')
+    : approvalValue(ticket.key, changeId, target, agent)
+  if (change.id !== changeId || ticket.requestedTarget !== plan.name || enabled !== expected)
     throw new Error('Delivery approval mismatch')
   return {
     plan,
-    analysis: analysisPrompt(deliveryTicket(ticket)),
-    prompt: buildPrompt(deliveryTicket(ticket), agent),
+    analysis: manual ? '' : analysisPrompt(deliveryTicket(ticket)),
+    prompt: manual ? '' : buildPrompt(deliveryTicket(ticket), agent),
     claim: 'approvals/' + ticket.key + '-' + change.id + '.json',
   }
 }
