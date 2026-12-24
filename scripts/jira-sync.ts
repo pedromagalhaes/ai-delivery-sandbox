@@ -1,4 +1,5 @@
-import { issueUrl, readJiraIssue } from './jira.ts'
+import { SyncFailure, syncRequest, type SyncStage } from './sync-diagnostic.ts'
+import { issueUrl, issueQuery, parseJiraIssue } from './jira.ts'
 import { observeDelivery, verifyClaim } from './observe-delivery.ts'
 import { platform } from './platform.ts'
 import { targetPlan } from './targets.ts'
@@ -38,7 +39,7 @@ function approval(history: Change[], status: string, options: Options, evidence:
     prior.splice(0, index + 1)
     status = item.fromString
   }
-  throw new Error('Unverified Jira revision')
+  throw new SyncFailure('approval', 'approval_mismatch', 'Unverified Jira revision')
 }
 
 function scenario(input: string, pt: boolean) {
@@ -68,7 +69,8 @@ function instructions(evidence: Evidence, criteria: string[], description: strin
   const plan = evidence.events.at(-1)!
   const qa = plan.qa
   const lang = platform.workflow.qa.language.split('-')[0]
-  if (lang !== 'en' && lang !== 'pt') throw new Error('Unsupported sync language')
+  if (lang !== 'en' && lang !== 'pt')
+    throw new SyncFailure('qa_plan', 'configuration', 'Unsupported sync language')
   const pt = lang === 'pt'
   const repo = 'https://github.com/' + targetPlan(evidence.target).repository
   const lines = ['Delivery ' + plan.id]
@@ -91,7 +93,7 @@ function instructions(evidence: Evidence, criteria: string[], description: strin
         : 'QA · Deployment verified. Manual testing pending.',
     )
     if (qa.generateTestPlan) {
-      if (count > 30) throw new Error('Too many criteria')
+      if (count > 30) throw new SyncFailure('qa_plan', 'configuration', 'Too many criteria')
       lines.push(
         pt
           ? 'Confirma a versão no ambiente de destino. Reproduz o cenário do pedido com dados de teste.'
@@ -127,121 +129,146 @@ function instructions(evidence: Evidence, criteria: string[], description: strin
 type AccountOptions = Omit<Options, 'run' | 'apply'>
 
 function jiraRequest({ key, cloud, authorization }: AccountOptions) {
-  const base = issueUrl(key, cloud)
-  return async function request(path: string, body?: unknown) {
-    const response = await fetch(
-      path === '/myself' ? new URL('../myself', base) : base.href + path,
-      {
-        redirect: 'error',
-        signal: AbortSignal.timeout(15000),
-        headers: {
-          Authorization: authorization,
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-      },
+  let base: URL
+  try {
+    base = issueUrl(key, cloud)
+  } catch {
+    throw new SyncFailure('configuration', 'configuration', 'Invalid Jira configuration')
+  }
+  return async function request(stage: SyncStage, path: string, body?: unknown) {
+    return syncRequest(
+      stage,
+      () =>
+        fetch(path === '/myself' ? new URL('../myself', base) : base.href + path, {
+          redirect: 'error',
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            Authorization: authorization,
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+        }),
+      body ? (path === '/comment' ? 201 : 204) : 200,
+      'Jira sync',
     )
-    if (response.status !== (body ? (path === '/comment' ? 201 : 204) : 200))
-      throw new Error('Jira sync HTTP ' + response.status)
-    if (!body) return response.json()
   }
 }
 
 export async function checkJiraAccount(options: AccountOptions, post: boolean) {
   const { key, bot, approver, authorization, confirmation } = options
   if (!bot.trim() || !approver.trim() || !authorization || bot === approver)
-    throw new Error('Separate identity required')
+    throw new SyncFailure('configuration', 'configuration', 'Separate identity required')
   if (post && (platform.workflow.profile !== 'assisted' || confirmation !== key + ':test-comment'))
-    throw new Error('Test not authorised')
+    throw new SyncFailure('trigger', 'not_authorised', 'Test not authorised')
   const request = jiraRequest(options)
-  if ((await request('/myself')).accountId !== bot) throw new Error('Unexpected Jira writer')
-  const demo = async () => {
-    const issue = await request('?fields=project,status,summary,creator,updated')
+  if ((await request('identity', '/myself')).accountId !== bot)
+    throw new SyncFailure('identity', 'identity_mismatch', 'Unexpected Jira writer', 200)
+  const demo = async (stage: 'issue_read' | 'issue_recheck') => {
+    const issue = await request(stage, '?fields=project,status,summary,creator,updated')
     if (
       issue.key !== key ||
-      issue.fields.project.key !== platform.jira.project ||
-      issue.fields.status.name !== platform.jira.fromStatus ||
-      issue.fields.summary !== 'Jira sync connection test' ||
-      issue.fields.creator.accountId !== approver ||
-      !Number.isFinite(Date.parse(issue.fields.updated))
+      issue.fields?.project?.key !== platform.jira.project ||
+      issue.fields?.summary !== 'Jira sync connection test'
     )
-      throw new Error('Unexpected demo issue')
+      throw new SyncFailure(stage, 'issue_mismatch', 'Unexpected demo issue', 200)
+    if (issue.fields.status?.name !== platform.jira.fromStatus)
+      throw new SyncFailure(stage, 'status_mismatch', 'Unexpected demo issue', 200)
+    if (issue.fields.creator?.accountId !== approver)
+      throw new SyncFailure(stage, 'creator_mismatch', 'Unexpected demo issue', 200)
+    if (!Number.isFinite(Date.parse(issue.fields.updated)))
+      throw new SyncFailure(stage, 'invalid_response', 'Unexpected demo issue', 200)
     return issue.fields.updated
   }
-  const version = await demo()
+  const version = await demo('issue_read')
   const message =
     'Jira sync connection verified. This is a test comment only. No delivery was started.'
-  const verified = async () => {
-    const page = await request('/comment?maxResults=2')
+  const verified = async (stage: 'comments_read' | 'comment_verify') => {
+    const page = await request(stage, '/comment?maxResults=2')
     if (page.startAt !== 0 || !Array.isArray(page.comments) || page.total !== page.comments.length)
-      throw new Error('Incomplete comments')
+      throw new SyncFailure(stage, 'invalid_response', 'Incomplete comments', 200)
     if (!page.total) return false
     const comment = page.comments[0]
     if (
       page.total !== 1 ||
-      comment.author.accountId !== bot ||
-      comment.body.content[0]?.content[0]?.text !== message
+      comment?.author?.accountId !== bot ||
+      comment?.body?.content?.[0]?.content?.[0]?.text !== message
     )
-      throw new Error('Unexpected demo comments')
+      throw new SyncFailure(stage, 'comment_mismatch', 'Unexpected demo comments', 200)
     return true
   }
-  if (await verified()) return { accountVerified: true, commentVerified: true, posted: false }
+  if (await verified('comments_read'))
+    return { accountVerified: true, commentVerified: true, posted: false }
   if (!post) return { accountVerified: true, commentVerified: false, posted: false }
-  if ((await demo()) !== version) throw new Error('Demo changed')
-  await request('/comment', {
+  if ((await demo('issue_recheck')) !== version)
+    throw new SyncFailure('issue_recheck', 'revision_changed', 'Demo changed', 200)
+  await request('comment_post', '/comment', {
     body: {
       type: 'doc',
       version: 1,
       content: [{ type: 'paragraph', content: [{ type: 'text', text: message }] }],
     },
   })
-  if (!(await verified())) throw new Error('Comment not verified')
+  if (!(await verified('comment_verify')))
+    throw new SyncFailure('comment_verify', 'comment_mismatch', 'Comment not verified', 200)
   return { accountVerified: true, commentVerified: true, posted: true }
 }
 
 export async function syncJira(options: Options) {
-  const { run, key, cloud, authorization, approver, bot, apply, confirmation } = options
+  const { run, key, authorization, approver, bot, apply, confirmation } = options
   if (!bot.trim() || !approver.trim() || bot === approver || !authorization)
-    throw new Error('Separate identity required')
+    throw new SyncFailure('configuration', 'configuration', 'Separate identity required')
   const evidence = await observeDelivery(run)
   const plan = evidence.events.at(-1)!
   if (evidence.ticket !== key || (plan.event === 'pr_created' && !evidence.open))
-    throw new Error('Delivery mismatch')
+    throw new SyncFailure('evidence', 'evidence_mismatch', 'Delivery mismatch')
   if (apply && (platform.workflow.profile === 'advisory' || confirmation !== key + ':' + plan.id))
-    throw new Error('Sync not authorised')
+    throw new SyncFailure('trigger', 'not_authorised', 'Sync not authorised')
   const request = jiraRequest(options)
-  const ticket = await readJiraIssue(key, false, cloud, authorization)
-  if (ticket.targetRepository !== evidence.target) throw new Error('Target mismatch')
-  const first = await request('/changelog?maxResults=1')
+  const readTicket = async (stage: 'issue_read' | 'issue_recheck') => {
+    const issue = await request(stage, '?' + issueQuery())
+    try {
+      return parseJiraIssue(issue, key, false)
+    } catch {
+      throw new SyncFailure(stage, 'invalid_response', 'Invalid Jira issue', 200)
+    }
+  }
+  const ticket = await readTicket('issue_read')
+  if (ticket.targetRepository !== evidence.target)
+    throw new SyncFailure('issue_read', 'issue_mismatch', 'Target mismatch', 200)
+  const first = await request('history', '/changelog?maxResults=1')
   const total = first.total
-  if (!Number.isSafeInteger(total) || total < 1) throw new Error('Missing history')
+  if (!Number.isSafeInteger(total) || total < 1)
+    throw new SyncFailure('history', 'invalid_response', 'Missing history', 200)
   const offset = Math.max(0, total - 4)
-  const page = await request('/changelog?maxResults=4&startAt=' + offset)
+  const page = await request('history', '/changelog?maxResults=4&startAt=' + offset)
   if (
     page.total !== total ||
     page.startAt !== offset ||
     !Array.isArray(page.values) ||
     page.values.length !== total - offset
   )
-    throw new Error('Incomplete history')
+    throw new SyncFailure('history', 'invalid_response', 'Incomplete history', 200)
   const change = approval(page.values, ticket.status, options, evidence)
   if (evidence.branchChange !== null && change !== evidence.branchChange)
-    throw new Error('Approval mismatch')
+    throw new SyncFailure('approval', 'approval_mismatch', 'Approval mismatch')
   await verifyClaim(run, key, change)
   const lines = instructions(evidence, ticket.acceptanceCriteria, ticket.description)
   const result = { event: plan.id, transition: plan.transition, comment: plan.comment, lines }
   if (!apply || (!plan.transition && !plan.comment)) return { ...result, applied: false }
-  if ((await request('/myself')).accountId !== bot) throw new Error('Unexpected Jira writer')
+  if ((await request('identity', '/myself')).accountId !== bot)
+    throw new SyncFailure('identity', 'identity_mismatch', 'Unexpected Jira writer', 200)
   if (
     plan.transition &&
     plan.event !== 'deployed' &&
     plan.transition === platform.workflow.transitions.deployed
   )
-    throw new Error('Pending deployment')
+    throw new SyncFailure('evidence', 'evidence_mismatch', 'Pending deployment')
   const body: { transition?: { id: string }; update?: unknown } = {}
   if (plan.transition && plan.transition !== ticket.status) {
-    const { transitions } = await request('/transitions')
+    const { transitions } = await request('transitions_read', '/transitions')
+    if (!Array.isArray(transitions) || transitions.some((t) => typeof t?.to?.name !== 'string'))
+      throw new SyncFailure('transitions_read', 'invalid_response', 'Invalid transitions', 200)
     const matches = transitions.filter(
       (t: { to: { name: string } }) => t.to.name === plan.transition,
     )
@@ -254,7 +281,12 @@ export async function syncJira(options: Options) {
       match.isAvailable === false ||
       !['new', 'indeterminate'].includes(match.to.statusCategory?.key)
     )
-      throw new Error('Unsafe or ambiguous transition')
+      throw new SyncFailure(
+        'transitions_read',
+        'unsafe_transition',
+        'Unsafe or ambiguous transition',
+        200,
+      )
     body.transition = { id: match.id }
   }
   const comment = {
@@ -265,13 +297,21 @@ export async function syncJira(options: Options) {
     },
   }
   if (plan.comment) {
-    const list = await request('/comment?maxResults=100')
-    if (!Array.isArray(list.comments) || list.startAt !== 0 || list.total !== list.comments.length)
-      throw new Error('Incomplete comments')
+    const list = await request('comments_read', '/comment?maxResults=100')
+    if (
+      !Array.isArray(list.comments) ||
+      list.startAt !== 0 ||
+      list.total !== list.comments.length ||
+      list.comments.some(
+        (c: { author?: { accountId?: string }; body?: { content?: unknown[] } }) =>
+          !c?.author?.accountId || !Array.isArray(c.body?.content),
+      )
+    )
+      throw new SyncFailure('comments_read', 'invalid_response', 'Incomplete comments', 200)
     if (
       list.comments.some(
         (c: { author: { accountId: string }; body: typeof comment.body }) =>
-          c.author.accountId === bot && c.body.content[0]?.content[0]?.text === lines[0],
+          c?.author?.accountId === bot && c.body?.content?.[0]?.content?.[0]?.text === lines[0],
       )
     )
       return { ...result, applied: false }
@@ -280,10 +320,10 @@ export async function syncJira(options: Options) {
   if (!body.transition && !plan.comment) return { ...result, applied: false }
   if (
     JSON.stringify(await observeDelivery(run)) !== JSON.stringify(evidence) ||
-    JSON.stringify(await readJiraIssue(key, false, cloud, authorization)) !== JSON.stringify(ticket)
+    JSON.stringify(await readTicket('issue_recheck')) !== JSON.stringify(ticket)
   )
-    throw new Error('Delivery changed')
-  if (body.transition) await request('/transitions', body)
-  else await request('/comment', comment)
+    throw new SyncFailure('issue_recheck', 'revision_changed', 'Delivery changed')
+  if (body.transition) await request('transition_post', '/transitions', body)
+  else await request('comment_post', '/comment', comment)
   return { ...result, applied: true }
 }

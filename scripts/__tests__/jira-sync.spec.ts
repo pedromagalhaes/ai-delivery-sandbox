@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { SyncFailure, syncDiagnostic } from '../sync-diagnostic.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { platform } from '../platform.ts'
 import { checkJiraAccount, syncJira } from '../jira-sync.ts'
@@ -324,4 +326,112 @@ it('requires explicit confirmation and assisted mode even for a test', async () 
   platform.workflow.profile = 'advisory'
   await expect(checkJiraAccount(demoOptions, true)).rejects.toThrow('Test not authorised')
   expect(demo.writes).toHaveLength(0)
+})
+
+it.each([
+  [0, 'identity', 401, 'authentication'],
+  [1, 'issue_read', 404, 'not_found'],
+  [2, 'comments_read', 429, 'rate_limit'],
+  [3, 'issue_recheck', 503, 'upstream'],
+  [4, 'comment_post', 403, 'permission'],
+  [5, 'comment_verify', 500, 'upstream'],
+] as const)(
+  'reports only the failed step and HTTP classification at call %i',
+  async (index, stage, httpStatus, category) => {
+    const demo = demoSetup()
+    const original = fetch
+    let calls = 0
+    vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+      if (calls++ === index)
+        return new Response('PRIVATE response', {
+          status: httpStatus,
+          headers: { 'X-Private': 'PRIVATE' },
+        })
+      return original(url, init)
+    })
+    const result = await checkJiraAccount(demoOptions, true).catch(syncDiagnostic)
+    expect(result).toEqual({ stage, httpStatus, category })
+    expect(calls).toBe(index + 1)
+    expect(demo.writes).toHaveLength(index === 5 ? 1 : 0)
+  },
+)
+
+it('distinguishes an unexpected actor from authentication failure', async () => {
+  const demo = demoSetup()
+  demo.bot = 'PRIVATE'
+  expect(await checkJiraAccount(demoOptions, true).catch(syncDiagnostic)).toEqual({
+    stage: 'identity',
+    httpStatus: 200,
+    category: 'identity_mismatch',
+  })
+  expect(demo.writes).toEqual([])
+})
+
+it('separates invalid JSON from connection failures without copying data', async () => {
+  demoSetup()
+  const stub = vi.mocked(fetch)
+  stub.mockResolvedValueOnce(new Response('PRIVATE invalid JSON'))
+  stub.mockRejectedValueOnce(new TypeError('PRIVATE transport details'))
+  stub.mockRejectedValueOnce(new DOMException('PRIVATE timeout', 'TimeoutError'))
+  for (const [category, httpStatus] of [
+    ['invalid_response', 200],
+    ['network', null],
+    ['timeout', null],
+  ]) {
+    expect(await checkJiraAccount(demoOptions, false).catch(syncDiagnostic)).toEqual({
+      stage: 'identity',
+      category,
+      httpStatus,
+    })
+  }
+})
+
+it('rejects arbitrary error fields and ignores exception messages', () => {
+  const fallback = { stage: 'sync', category: 'unexpected', httpStatus: null }
+  expect(
+    syncDiagnostic(
+      Object.assign(new Error('PRIVATE'), {
+        stage: 'identity',
+        category: 'authentication',
+        httpStatus: 401,
+      }),
+    ),
+  ).toEqual(fallback)
+  const error = new SyncFailure('identity', 'authentication', 'PRIVATE', 999999)
+  expect(syncDiagnostic(error)).toEqual({
+    stage: 'identity',
+    category: 'authentication',
+    httpStatus: null,
+  })
+  expect(syncDiagnostic(Object.assign(error, { category: 'PRIVATE' }))).toEqual(fallback)
+})
+
+it('emits one sanitised JSON line on CLI failure with no stack or ticket data', () => {
+  const mock = 'globalThis.fetch=async()=>new Response("PRIVATE",{status:401})'
+  const result = spawnSync(
+    process.execPath,
+    ['--import', 'data:text/javascript,' + encodeURIComponent(mock), 'scripts/jira-sync-cli.ts'],
+    {
+      encoding: 'utf8',
+      env: {
+        GITHUB_REPOSITORY: platform.repository,
+        GITHUB_ACTOR: platform.operator,
+        GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_REF: 'refs/heads/' + platform.defaultBranch,
+        GITHUB_EVENT_NAME: 'workflow_dispatch',
+        SYNC_MODE: 'check-account',
+        JIRA_KEY: opts.key,
+        JIRA_CLOUD_ID: opts.cloud,
+        JIRA_APPROVER_ID: 'owner',
+        JIRA_SYNC_ACCOUNT_ID: 'PRIVATE',
+        JIRA_SYNC_EMAIL: 'PRIVATE',
+        JIRA_SYNC_TOKEN: 'PRIVATE',
+      },
+    },
+  )
+  expect(result.status).toBe(1)
+  expect(result.stdout).toBe('')
+  expect(result.stderr.trim()).toBe(
+    JSON.stringify({ stage: 'identity', category: 'authentication', httpStatus: 401 }),
+  )
 })

@@ -1,3 +1,4 @@
+import { SyncFailure, syncRequest } from './sync-diagnostic.ts'
 import { deliveryEvent, deliveryEvents, validateRun } from './delivery-events.ts'
 import { validKey } from './jira.ts'
 import { platform } from './platform.ts'
@@ -9,18 +10,24 @@ export async function verifyClaim(run: string, key: string, change: string) {
   if (!validKey(key) || !/^\d+$/.test(change)) throw new Error('Invalid approval identity')
   const claim = await read(
     platform.repository + '/contents/approvals/' + key + '-' + change + '.json?ref=run-log',
+    'claim',
   )
-  if (claim.runId !== run) throw new Error('Unbound delivery')
+  if (claim.runId !== run)
+    throw new SyncFailure('claim', 'approval_mismatch', 'Unbound delivery', 200)
 }
 
-async function read(path: string) {
-  const response = await fetch('https://api.github.com/repos/' + path, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-    headers: { Accept: 'application/vnd.github.raw+json' },
-  })
-  if (!response.ok) throw new Error('Delivery evidence HTTP ' + response.status)
-  return response.json()
+async function read(path: string, stage: 'claim' | 'evidence' = 'evidence') {
+  return syncRequest(
+    stage,
+    () =>
+      fetch('https://api.github.com/repos/' + path, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: { Accept: 'application/vnd.github.raw+json' },
+      }),
+    200,
+    'Delivery evidence',
+  )
 }
 
 export async function observeDelivery(run: string) {
@@ -45,7 +52,7 @@ export async function observeDelivery(run: string) {
       !pr.head.ref.startsWith(prefix) ||
       !/^\d+$/.test(pr.head.ref.slice(prefix.length))
     )
-      throw new Error('Pull request evidence mismatch')
+      throw new SyncFailure('evidence', 'evidence_mismatch', 'Pull request evidence mismatch', 200)
     branchChange = pr.head.ref.slice(prefix.length)
     open = pr.state === 'open' && pr.merged === false
     if (
