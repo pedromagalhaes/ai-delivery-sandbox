@@ -172,16 +172,20 @@ async function jiraGet(
   return object(await response.json())
 }
 
+export function issueQuery() {
+  return new URLSearchParams({
+    expand: 'names',
+    fields: '*all,-comment,-attachment,-worklog',
+  })
+}
+
 export async function readJiraIssue(
   key: string,
   fromTransition: boolean,
   cloudId: string,
   authorization: string,
 ) {
-  const query = new URLSearchParams({
-    expand: 'names',
-    fields: '*all,-comment,-attachment,-worklog',
-  })
+  const query = issueQuery()
   return parseJiraIssue(await jiraGet(key, query, '', cloudId, authorization), key, fromTransition)
 }
 

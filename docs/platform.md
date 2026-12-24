@@ -219,6 +219,18 @@ the issue key followed by `:test-comment` as confirmation and the environment
 review. It sends fixed text, verifies the author and suppresses duplicates.
 This diagnostic never represents a delivery or modifies its approval.
 
+### Sync failures
+
+A failed sync exits with a single JSON diagnostic, for example
+`{"stage":"comment_post","category":"permission","httpStatus":403}`.
+The fields use fixed labels and a numeric HTTP status, or null when no
+status is available. The diagnostic omits URLs, headers, response bodies,
+ticket content, identifiers and exception messages.
+
+An identity mismatch after HTTP 200 means the account did not match the
+configured writer. A failed comment verification may follow a successful
+write. Check the issue before retrying. The workflow never retries a write.
+
 ## Version 1 limits
 
 The controller accepts a restricted YAML mapping up to 16 KiB, with
