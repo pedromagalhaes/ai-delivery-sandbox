@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
   authorize,
+  blockDiagnostic,
   claimOnce,
   publicResult,
   deliveryReport,
@@ -352,4 +353,29 @@ it('passes the reservation directly from access to the final recheck only', () =
   expect(workflow).toContain(
     'RESERVATION: ${{ needs.access.outputs.reservation }}\n        run: node pipeline/scripts/jira-delivery-cli.ts recheck',
   )
+})
+
+it('records only the blocking stage and validated rule codes', () => {
+  const rules = '["unlisted_path"]'
+  expect(blockDiagnostic('blocked', rules, '')).toEqual({
+    blockedPhase: 'preflight',
+    blockedRules: ['unlisted_path'],
+  })
+  expect(blockDiagnostic('blocked', '[]', rules)).toEqual({
+    blockedPhase: 'gate',
+    blockedRules: ['unlisted_path'],
+  })
+  expect(blockDiagnostic('pr', rules)).toEqual({})
+  expect(() => blockDiagnostic('blocked', rules, rules)).toThrow('Inconsistent R3 verdicts')
+})
+it.each([
+  '',
+  '[]',
+  'null',
+  'private path',
+  '["private path"]',
+  '["unlisted_path","unlisted_path"]',
+  '[["protected_line"]]',
+])('rejects missing or untrusted rule data', (value) => {
+  expect(() => blockDiagnostic('blocked', value)).toThrow(/^Invalid R3 rules$/)
 })

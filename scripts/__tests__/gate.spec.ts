@@ -143,6 +143,7 @@ describe('evaluate', () => {
       }),
     ])
     expect(result.level).toBe('R3')
+    expect(result.blockedRules).toEqual(['external_resource_multiline'])
     expect(result.reasons.join()).toContain('across lines')
   })
 
@@ -336,4 +337,36 @@ describe('git output parsers', () => {
     expect(lines.get('src/a.ts')).toEqual(['new'])
     expect(lines.has('src/gone.ts')).toBe(false)
   })
+})
+
+it('only reports distinct R3 rules, independent of file order and private content', () => {
+  const changes = [
+    change('scripts/private.ts', {
+      mode: '120000',
+      addedLines: ['fetch(privateData)', 'fetch(otherData)', 'test.skip(privateData)'],
+      deletedLines: ['Content-Security-Policy: private'],
+      added: 200,
+    }),
+    change('src/config/private.ts'),
+  ]
+  for (const list of [changes, [...changes].reverse()]) {
+    const result = evaluate({ ...policy, forbidUnlisted: true }, list)
+    expect(result.level).toBe('R3')
+    expect(result.blockedRules).toEqual([
+      'forbidden_path',
+      'special_file',
+      'protected_line',
+      'external_resource',
+      'unlisted_path',
+    ])
+  }
+})
+
+it('does not report lower risk rules as blockers', () => {
+  const result = evaluate(policy, [
+    change('src/components/Demo.vue', { added: 200, addedLines: ['test.skip(privateData)'] }),
+  ])
+  expect(result.level).toBe('R2')
+  expect(result.blockedRules).toEqual([])
+  expect(evaluate(policy, []).blockedRules).toEqual([])
 })

@@ -137,7 +137,23 @@ token never enter its container. Only the proxy holds the model key.
 
 The first policy check runs against the staged index before upload. A blocked
 change records R3 without uploading its patch. Empty or invalid verdicts
-stop delivery. Only the risk level is printed. The full verdict stays local.
+stop delivery. For R3, the public run record includes `blockedPhase` (either
+`preflight` before upload or `gate` after applying the patch) and `blockedRules`.
+The Actions log prints the risk and the same fixed rule codes. The full
+verdict, including paths and matching lines, stays on the runner.
+
+| Code | Blocking rule under the current target policy |
+| --- | --- |
+| `forbidden_path` | Explicitly protected path, including a rename source |
+| `unlisted_path` | Path outside the target allowlist |
+| `special_file` | Symlink or submodule |
+| `protected_line` | Security control added or removed |
+| `external_resource` | External resource pattern on one added line |
+| `external_resource_multiline` | External resource pattern across added lines |
+
+A change can trigger several rules. Only R3 matches are recorded, once per
+code in fixed order. Size and weakened-test rules currently raise R2.
+Earlier records without these fields cannot identify the triggering rule.
 
 Eligible patches cross jobs as one-day artifacts. Treat artifacts, checks,
 logs, branch names and PRs as public even when a later check fails. The

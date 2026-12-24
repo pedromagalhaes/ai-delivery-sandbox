@@ -165,6 +165,7 @@ jobs:
       metrics: ${{ steps.result.outputs.metrics }}
       artifact: ${{ steps.patch.outputs.artifact-id }}
       preflight: ${{ steps.preflight.outputs.level }}
+      blocked_rules: ${{ steps.preflight.outputs.blocked_rules }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -235,6 +236,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
           node pipeline/scripts/gate-cli.ts pipeline/policy/policy.json "$RUNNER_TEMP/preflight.json" "$AGENT_TARGET" --staged
+          echo "blocked_rules=$(jq -ec '.blockedRules' "$RUNNER_TEMP/preflight.json")" >> "$GITHUB_OUTPUT"
           level="$(jq -er '.level | select(. == "R0" or . == "R1" or . == "R2" or . == "R3")' "$RUNNER_TEMP/preflight.json")"
           echo "level=$level" >> "$GITHUB_OUTPUT"
       - id: patch
@@ -253,6 +255,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       level: ${{ steps.gate.outputs.level }}
+      blocked_rules: ${{ steps.gate.outputs.blocked_rules }}
       tree: ${{ steps.gate.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -284,6 +287,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
           git apply --whitespace=nowarn --index --binary "$RUNNER_TEMP/patch/changes.patch" 2>/dev/null
           node ../pipeline/scripts/gate-cli.ts ../pipeline/policy/policy.json "$RUNNER_TEMP/gate.json" "$AGENT_TARGET"
+          echo "blocked_rules=$(jq -ec '.blockedRules' "$RUNNER_TEMP/gate.json")" >> "$GITHUB_OUTPUT"
           echo "level=$(jq -er .level "$RUNNER_TEMP/gate.json")" >> "$GITHUB_OUTPUT"
           echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
 
@@ -393,6 +397,8 @@ jobs:
         id: report
         env:
           LEVEL: ${{ needs.agent.outputs.preflight == 'R3' && 'R3' || needs.gate.outputs.level }}
+          PREFLIGHT_RULES: ${{ needs.agent.outputs.blocked_rules }}
+          GATE_RULES: ${{ needs.gate.outputs.blocked_rules }}
           METRICS: ${{ needs.agent.outputs.metrics }}
           CHECKS_JOB: ${{ needs.checks.result }}
           CHECKS: >-
