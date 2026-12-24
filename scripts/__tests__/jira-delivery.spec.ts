@@ -276,10 +276,14 @@ it('publishes only a bounded clarification code and metrics for needs_info', () 
     expect(() => result('missing_criteria', decision)).toThrow('No successful agent result')
 })
 
-it('exposes the read-only workflow token only to revision lookups', () => {
+it('exposes the read-only workflow token only to revision and baseline lookups', () => {
   const workflow = readFileSync('.github/workflows/jira-delivery.yml', 'utf8')
   expect(workflow).toContain('permissions:\n  contents: read\n\n')
-  expect(workflow.match(/permissions:/g)).toHaveLength(1)
+  expect(workflow.match(/permissions:/g)).toHaveLength(2)
+  expect(workflow.slice(workflow.indexOf('  access:'), workflow.indexOf('\n  agent:'))).toContain(
+    'permissions:\n      contents: read\n      actions: read\n    timeout-minutes:',
+  )
+  expect(workflow.match(/actions: read/g)).toHaveLength(1)
   const steps = workflow.split('\n      - ').filter((step) => step.includes('github.token'))
   expect(steps.map((step) => step.match(/jira-delivery-cli\.ts (\w+)/)?.[1])).toEqual([
     'pin',
