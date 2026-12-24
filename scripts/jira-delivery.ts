@@ -75,9 +75,15 @@ export function authorize(
   }
 }
 
-export async function claimOnce(path: string, token: string, sha: string) {
+export async function claimOnce(path: string, token: string, sha: string, runId: string) {
   const identity = /^approvals\/([^/]+)-\d+\.json$/.exec(path)
-  if (!identity || !validKey(identity[1]!) || !/^[a-f0-9]{40}$/.test(sha) || !token)
+  if (
+    !/^[1-9]\d{0,19}$/.test(runId) ||
+    !identity ||
+    !validKey(identity[1]!) ||
+    !/^[a-f0-9]{40}$/.test(sha) ||
+    !token
+  )
     throw new Error('Invalid claim')
   const response = await fetch('https://api.github.com/repos/' + sandbox + '/contents/' + path, {
     method: 'PUT',
@@ -87,7 +93,7 @@ export async function claimOnce(path: string, token: string, sha: string) {
     body: JSON.stringify({
       branch: 'run-log',
       message: 'Reserve Jira delivery ' + path,
-      content: Buffer.from(JSON.stringify({ baseSha: sha })).toString('base64'),
+      content: Buffer.from(JSON.stringify({ baseSha: sha, runId })).toString('base64'),
     }),
   })
   if (response.status !== 201)

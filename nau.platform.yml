@@ -7,12 +7,35 @@ github:
   appSlug: nau-delivery-agent
 jira:
   project: NAU
-  fromStatus: To Do
-  triggerStatus: Ready for AI
   targetField: Target repository
   criteriaField: Acceptance criteria
   typeField: Request type
   unknownTarget: Not sure
+workflow:
+  provider: jira
+  profile: advisory
+  approval:
+    from: To Do
+    to: Ready for AI
+    humanRequired: true
+  transitions:
+    started: In Progress
+    pr_created: In Review
+    merged: null
+    deployed: Ready for QA
+    blocked: null
+  deployments:
+    nau-web: github-pages
+  comments:
+    started: false
+    pr_created: true
+    deployed: true
+    blocked: true
+  qa:
+    enabled: true
+    generateTestPlan: true
+    includeEvidence: true
+    language: en
 agent:
   default: codex
   allowed: [codex, claude-code]

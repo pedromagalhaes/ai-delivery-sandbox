@@ -1,19 +1,22 @@
+import { parseWorkflow } from './workflow-profiles.ts'
 import { lstatSync, readFileSync } from 'node:fs'
 
 const maxBytes = 16384
 const filename = new URL('../nau.platform.yml', import.meta.url)
-const sections = ['github', 'jira', 'agent', 'budget', 'security', 'repositories']
+const sections = ['github', 'jira', 'agent', 'budget', 'security', 'repositories', 'workflow']
 
 function invalid(): never {
   throw new Error('Invalid nau.platform.yml')
 }
 
-// Accept only two-level mappings and the explicit agent list, without YAML coercion.
+// Only the workflow section accepts named nested mappings.
 export function parsePlatform(source: string) {
   if (Buffer.byteLength(source) > maxBytes) invalid()
   const entries = new Map<string, string>()
   const seen = new Set<string>()
+  const groups = new Set<string>()
   let section = ''
+  let group = ''
   for (const line of source.split(/\r?\n/)) {
     if (/^ *(#.*)?$/.test(line)) continue
     if (!entries.size) {
@@ -24,15 +27,30 @@ export function parsePlatform(source: string) {
     const header = /^([a-z]+): *$/.exec(line)?.[1]
     if (header) {
       if (!sections.includes(header) || seen.has(header)) invalid()
+      group = ''
       section = header
       seen.add(header)
       continue
     }
-    const pair = /^  ([A-Za-z0-9._-]+): +([^\s#][^#]*?) *$/.exec(line)
+    if (section === 'workflow' && !line.startsWith('    ')) {
+      group = ''
+      const nested = /^  (approval|transitions|comments|deployments|qa): *$/.exec(line)?.[1]
+      if (nested) {
+        if (groups.has(nested)) invalid()
+        groups.add(nested)
+        group = nested + '.'
+        continue
+      }
+    }
+    const pair = /^  ([A-Za-z0-9._-]+): +([^\s#][^#]*?) *$/.exec(group ? line.slice(2) : line)
+    if (section === 'workflow' && group !== 'deployments.' && pair?.[1]?.includes('.')) invalid()
     if (!section || !pair) invalid()
-    const key = section + '.' + pair[1]
+    const key = section + '.' + group + pair[1]
     if (entries.has(key)) invalid()
     entries.set(key, pair[2]!)
+  }
+  for (const name of groups) {
+    if (![...entries.keys()].some((key) => key.startsWith('workflow.' + name + '.'))) invalid()
   }
   entries.delete('version')
   function take(key: string, pattern: RegExp) {
@@ -52,20 +70,17 @@ export function parsePlatform(source: string) {
   const operator = take('github.operator', login)
   const appSlug = take('github.appSlug', /^[a-z0-9][a-z0-9-]{0,99}$/)
   const label = /^[\p{L}\p{N}][\p{L}\p{N} ._()/-]{0,99}$/u
+  const workflow = parseWorkflow(seen.has('workflow'), entries, take)
   const jira = {
     project: take('jira.project', /^[A-Z][A-Z0-9_]{1,39}$/),
-    fromStatus: take('jira.fromStatus', label),
-    triggerStatus: take('jira.triggerStatus', label),
+    fromStatus: workflow.approval.from,
+    triggerStatus: workflow.approval.to,
     targetField: take('jira.targetField', label),
     criteriaField: take('jira.criteriaField', label),
     typeField: take('jira.typeField', label),
     unknownTarget: take('jira.unknownTarget', label),
   }
-  if (
-    jira.fromStatus === jira.triggerStatus ||
-    new Set([jira.targetField, jira.criteriaField, jira.typeField]).size !== 3
-  )
-    invalid()
+  if (new Set([jira.targetField, jira.criteriaField, jira.typeField]).size !== 3) invalid()
   const defaultAgent = take('agent.default', /^(codex|claude-code)$/)
   const allowed = take('agent.allowed', /^\[(codex|claude-code)(, *(codex|claude-code))?\]$/)
     .slice(1, -1)
@@ -77,6 +92,9 @@ export function parsePlatform(source: string) {
   take('security.automaticMerge', /^false$/)
   take('security.networkIsolation', /^true$/)
   const repositories = new Map<string, { stack: string; profile: string }>()
+  for (const [name] of workflow.deployments) {
+    if (!entries.has('repositories.' + name)) invalid()
+  }
   const names = new Set([controller.toLowerCase(), jira.unknownTarget.toLowerCase()])
   for (const [key, value] of entries) {
     const name = key.slice('repositories.'.length)
@@ -100,6 +118,7 @@ export function parsePlatform(source: string) {
     operator,
     appSlug,
     jira,
+    workflow,
     defaultAgent,
     allowed,
     perRunUsd,

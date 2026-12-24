@@ -1,3 +1,4 @@
+import { deliveryEvent, deliveryEvents } from './delivery-events.ts'
 import { awaitBaseline } from './baseline.ts'
 import { codexResult } from './codex-result.ts'
 import { clarificationDiagnostic } from './clarification.ts'
@@ -83,7 +84,7 @@ if (mode === 'pin') {
   )
   if (mode === 'claim') {
     const receipt = reservationReceipt(binding, now)
-    await claimOnce(approval.claim, required('GH_TOKEN'), sha)
+    await claimOnce(approval.claim, required('GH_TOKEN'), sha, binding.runId)
     output('reservation', receipt)
   }
   if (mode === 'prepare') {
@@ -91,7 +92,16 @@ if (mode === 'pin') {
     writeFileSync(temp + '/analysis-schema.json', JSON.stringify(analysisSchema), { flag: 'wx' })
     writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })
     writeFileSync(temp + '/agent-commands', plan.agentCommands.join('\n') + '\n', { flag: 'wx' })
+    console.log('Delivery event:', JSON.stringify(deliveryEvent(binding.runId, 'started')))
   }
+} else if (mode === 'events') {
+  const file = temp + '/run.json'
+  const record = JSON.parse(readFileSync(file, 'utf8'))
+  if (record.targetRepo !== target || record.ticket !== required('JIRA_KEY'))
+    throw new Error('Delivery event mismatch')
+  const events = deliveryEvents(required('GITHUB_RUN_ID'), record)
+  writeFileSync(file, JSON.stringify({ ...record, deliveryEvents: events }))
+  console.log('Delivery event:', JSON.stringify(events.at(-1)))
 } else if (mode === 'result') {
   const read = (name: string) => readFileSync(temp + '/agent-output/' + name, 'utf8')
   const implementationStarted = existsSync(temp + '/agent-output/implementation.md')

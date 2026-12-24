@@ -146,6 +146,13 @@ export function parseJiraIssue(data: unknown, key: string, fromTransition: boole
   }
 }
 
+export function issueUrl(key: string, cloudId: string) {
+  if (!validKey(key)) throw new Error('Invalid Jira key')
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(cloudId))
+    throw new Error('Invalid Jira cloud ID')
+  return new URL(`https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3/issue/${key}`)
+}
+
 async function jiraGet(
   key: string,
   query: URLSearchParams,
@@ -153,10 +160,7 @@ async function jiraGet(
   cloudId: string,
   authorization: string,
 ) {
-  if (!validKey(key)) throw new Error('Invalid Jira key')
-  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(cloudId))
-    throw new Error('Invalid Jira cloud ID')
-  const url = new URL(`https://api.atlassian.com/ex/jira/${cloudId}/rest/api/3/issue/${key}`)
+  const url = issueUrl(key, cloudId)
   url.pathname += path
   url.search = query.toString()
   const response = await fetch(url, {

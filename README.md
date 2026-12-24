@@ -56,6 +56,17 @@ The proxy meters model usage against a per-run budget. Claude Code also has a CL
 
 The pipeline started on a fictional festival landing page in this repository, driven by GitHub Issues. Those tickets were merged for USD 0.01 to 0.18 each, and their run records still appear on the project site. The site and the Issues workflow were retired once a Jira ticket reached `nau-web`. The [last revision with the festival](https://github.com/pedromagalhaes/ai-delivery-sandbox/tree/865f7b6b048957840f6828dc8b38246442a5556d) keeps the original code.
 
+## Jira workflow profiles
+
+The [NAU workflow profile](docs/platform.md#workflow-profiles) configures the
+human approval transition. Run `node scripts/platform-cli.ts workflow` to
+preview event mappings and QA preferences offline. Inspect a recorded Jira
+delivery with `node scripts/platform-cli.ts events <run-id>` to check
+[merge and deployment evidence](docs/platform.md#delivery-events) on GitHub.
+The [manual sync workflow](docs/platform.md#jira-sync) previews a verified
+handoff. NAU remains advisory. Jira writes require a protected identity,
+an enabled profile and explicit operator confirmation.
+
 ## Work on the pipeline
 
 ```sh
