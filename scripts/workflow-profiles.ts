@@ -5,7 +5,7 @@ type Mode = 'advisory' | 'assisted' | 'automated'
 export interface WorkflowProfile {
   provider: 'jira'
   profile: Mode
-  approval: { from: string; to: string; humanRequired: true }
+  approval: { from: string; to: string; fromId?: string; toId?: string; humanRequired: true }
   transitions: Partial<Record<DeliveryEvent, string | null>>
   comments: Partial<Record<DeliveryEvent, boolean>>
   deployments: Map<string, string>
@@ -35,6 +35,13 @@ export function parseWorkflow(
   }
   if (!configured) return result
 
+  if (entries.has(prefix + 'fromId') || entries.has(prefix + 'toId')) {
+    const id = /^[1-9]\d{0,19}$/
+    result.approval.fromId = take(prefix + 'fromId', id)
+    result.approval.toId = take(prefix + 'toId', id)
+    if (result.approval.fromId === result.approval.toId)
+      throw new Error('Invalid approval status IDs')
+  }
   take('workflow.provider', /^jira$/)
   take('workflow.approval.humanRequired', /^true$/)
   result.profile = take('workflow.profile', /^(advisory|assisted|automated)$/) as Mode

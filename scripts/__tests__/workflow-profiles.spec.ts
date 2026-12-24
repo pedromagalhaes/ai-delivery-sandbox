@@ -107,3 +107,16 @@ it.each([
 ])('rejects invalid workflow setting %s -> %s', (from, to) => {
   expect(() => parsePlatform(source.replace(from, to))).toThrow(/Invalid/)
 })
+
+it('requires distinct canonical Jira status IDs as a pair when configured', () => {
+  const ids = source.replace(
+    '    from: To Do',
+    '    from: To Do\n    fromId: 10003\n    toId: 10006',
+  )
+  expect(parsePlatform(ids).workflow.approval).toMatchObject({ fromId: '10003', toId: '10006' })
+  for (const invalid of ['', '    toId: 10003', '    toId: 010006', '    toId: bad']) {
+    expect(() => parsePlatform(ids.replace('    toId: 10006', invalid))).toThrow(
+      /Invalid platform setting: workflow.approval.toId|Invalid approval status IDs/,
+    )
+  }
+})

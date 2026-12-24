@@ -16,7 +16,9 @@ workflow:
   profile: assisted
   approval:
     from: To Do
+    fromId: 10003
     to: Ready for AI
+    toId: 10006
     humanRequired: true
   transitions:
     started: In Progress

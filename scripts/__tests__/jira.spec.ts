@@ -1,3 +1,4 @@
+import { platform } from '../platform.ts'
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareTransition } from '../jira-dry-run.ts'
@@ -419,4 +420,35 @@ it('does not consume an approval if the target revision cannot be pinned', async
     .mockResolvedValueOnce(new Response(null, { status: 403 }))
   await expect(import('../jira-cli.ts')).rejects.toThrow('Target revision HTTP 403')
   expect(write).not.toHaveBeenCalled()
+})
+
+it('requires configured IDs for intake even when status names match', async () => {
+  const original = platform.workflow.approval
+  platform.workflow.approval = { ...original, fromId: '10003', toId: '10006' }
+  try {
+    const localized = structuredClone(ready)
+    Object.assign(localized.fields.status, { id: '10006', name: 'Aprovado' })
+    const parsed = parseJiraIssue(localized, 'NAU-4', true)
+    expect((await prepareTransition(parsed, change, 'reviewer', unseen, now)).outcome).toBe(
+      'prepared',
+    )
+    expect(() => parseJiraIssue(ready, 'NAU-4', true)).toThrow('Unexpected Jira status')
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            total: 1,
+            startAt: 0,
+            values: [{ ...transition, items: [{ fieldId: 'status', from: '10003', to: '10006' }] }],
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ total: 1, startAt: 0, values: [transition] })),
+    )
+    expect(await latestJiraChange('NAU-4', cloud, 'mock')).toEqual(change)
+    await expect(latestJiraChange('NAU-4', cloud, 'mock')).rejects.toThrow('fresh configured')
+  } finally {
+    platform.workflow.approval = original
+  }
 })

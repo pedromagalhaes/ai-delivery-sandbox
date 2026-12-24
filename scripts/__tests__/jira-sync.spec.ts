@@ -435,3 +435,53 @@ it('emits one sanitised JSON line on CLI failure with no stack or ticket data', 
     JSON.stringify({ stage: 'identity', category: 'authentication', httpStatus: 401 }),
   )
 })
+
+const statusIds = { fromId: '10003', toId: '10006' }
+it('checks the demo by ID across translations and posts only once', async () => {
+  const demo = demoSetup()
+  Object.assign(platform.workflow.approval, statusIds)
+  Object.assign(demo.fields.status, { name: 'Por fazer', id: '10003' })
+  expect((await checkJiraAccount(demoOptions, true)).posted).toBe(true)
+  expect((await checkJiraAccount(demoOptions, true)).posted).toBe(false)
+  expect(demo.writes).toHaveLength(1)
+})
+it.each([undefined, '10006', 10003])(
+  'refuses a matching demo name with invalid ID %s',
+  async (id) => {
+    const demo = demoSetup()
+    Object.assign(platform.workflow.approval, statusIds)
+    Object.assign(demo.fields.status, { id })
+    await expect(checkJiraAccount(demoOptions, true)).rejects.toMatchObject({
+      stage: 'issue_read',
+      category: 'status_mismatch',
+    })
+    expect(demo.writes).toHaveLength(0)
+  },
+)
+it('verifies approval by both history IDs before synchronizing', async () => {
+  const { fixture, writes } = setup()
+  Object.assign(platform.workflow.approval, statusIds)
+  fixture.history[0] = structuredClone(approved)
+  const item = fixture.history[0]!.items[0]!
+  Object.assign(item, { from: '10003', to: '10006', fromString: 'Por fazer', toString: 'Aprovado' })
+  Object.assign(fixture.issue.fields.status, { id: '10006', name: 'Aprovado' })
+  expect((await syncJira({ ...opts, apply: false })).applied).toBe(false)
+  Object.assign(item, { from: '10004', fromString: 'To Do' })
+  await expect(syncJira(opts)).rejects.toThrow('revision')
+  expect(writes).toHaveLength(0)
+})
+
+it.each(['10006', 10006, undefined])(
+  'blocks unsafe automatic destination ID %s before writing',
+  async (id) => {
+    const { fixture, writes } = setup()
+    Object.assign(platform.workflow.approval, statusIds)
+    fixture.history[0] = structuredClone(approved)
+    Object.assign(fixture.history[0]!.items[0]!, { from: '10003', to: '10006' })
+    Object.assign(fixture.issue.fields.status, { id: '10006' })
+    fixture.transitions[0] = structuredClone(transition)
+    Object.assign(fixture.transitions[0]!.to, { id })
+    await expect(syncJira(opts)).rejects.toThrow('Unsafe or ambiguous transition')
+    expect(writes).toHaveLength(0)
+  },
+)
