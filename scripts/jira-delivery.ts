@@ -1,3 +1,4 @@
+import { publicBlockRules } from './gate.ts'
 import { approvalValue, defaultAgent } from './agent-profiles.ts'
 import { approvalMarker } from './jira-dry-run.ts'
 import { deliveryTicket, type JiraIssue } from './delivery-ticket.ts'
@@ -139,4 +140,13 @@ export function deliveryReport(
   if (checksJob !== 'success' || checks.some((c) => !c.passed))
     return { outcome: 'failed', risk, checks }
   return { outcome: level === 'R2' ? 'pr_draft' : 'pr', risk, checks }
+}
+
+export function blockDiagnostic(outcome: string, preflight?: string, gate?: string) {
+  if (outcome !== 'blocked') return {}
+  if (gate !== undefined && gate !== '') {
+    if (preflight !== '[]') throw new Error('Inconsistent R3 verdicts')
+    return { blockedPhase: 'gate', blockedRules: publicBlockRules(gate) }
+  }
+  return { blockedPhase: 'preflight', blockedRules: publicBlockRules(preflight ?? '[]') }
 }

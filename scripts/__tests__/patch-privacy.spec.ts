@@ -85,7 +85,10 @@ it('classifies the collected index without printing generated text', () => {
         },
       )
       expect(JSON.parse(readFileSync(verdict, 'utf8')).level).toBe(level)
-      expect(log.trim()).toBe('Gate: ' + level)
+      expect(log.trim()).toBe(
+        level === 'R3' ? 'Gate: R3\nBlocked rules: ["protected_line"]' : 'Gate: R1',
+      )
+      expect(log).not.toContain('example.ts')
       expect(log).not.toContain(marker)
     }
   } finally {

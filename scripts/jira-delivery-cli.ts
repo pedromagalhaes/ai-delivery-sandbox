@@ -6,6 +6,7 @@ import { agentProfile } from './agent-profiles.ts'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import {
   authorize,
+  blockDiagnostic,
   claimOnce,
   reservationReceipt,
   publicationTime,
@@ -132,6 +133,7 @@ if (mode === 'pin') {
     runUrl,
     ...metadata,
     ...report,
+    ...blockDiagnostic(report.outcome, process.env.PREFLIGHT_RULES, process.env.GATE_RULES),
     prNumber: null,
     prUrl: null,
   }

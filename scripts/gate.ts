@@ -29,7 +29,40 @@ export interface FileChange {
   mode?: string
 }
 
+const ruleCodes = [
+  'forbidden_path',
+  'special_file',
+  'protected_line',
+  'external_resource',
+  'content_link',
+  'weakened_check',
+  'external_resource_multiline',
+  'removed_assertion',
+  'deleted_test',
+  'snapshot_change',
+  'file_limit',
+  'line_limit',
+  'unlisted_path',
+] as const
+
+type RuleCode = (typeof ruleCodes)[number]
+
+export function publicBlockRules(raw: string): RuleCode[] {
+  let values: unknown
+  try {
+    values = JSON.parse(raw)
+  } catch {
+    throw new Error('Invalid R3 rules')
+  }
+  if (!Array.isArray(values) || !values.length || values.length > ruleCodes.length)
+    throw new Error('Invalid R3 rules')
+  const rules = ruleCodes.filter((code) => values.includes(code))
+  if (rules.length !== values.length) throw new Error('Invalid R3 rules')
+  return rules
+}
+
 export interface GateResult {
+  blockedRules: RuleCode[]
   level: RiskLevel | null
   reasons: string[]
   files: string[]
@@ -91,11 +124,14 @@ function countAssertions(lines: string[]): number {
 export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
   const files = changes.map((c) => c.path)
   const linesChanged = changes.reduce((sum, c) => sum + c.added + c.deleted, 0)
-  if (changes.length === 0) return { level: null, reasons: ['no changes'], files, linesChanged }
+  if (changes.length === 0)
+    return { level: null, blockedRules: [], reasons: ['no changes'], files, linesChanged }
 
   let level: RiskLevel = 'R0'
   const reasons: string[] = []
-  const raise = (to: RiskLevel, reason: string) => {
+  const blocked = new Set<RuleCode>()
+  const raise = (code: RuleCode | null, to: RiskLevel, reason: string) => {
+    if (to === 'R3' && code) blocked.add(code)
     level = max(level, to)
     reasons.push(`${to}: ${reason}`)
   }
@@ -112,12 +148,12 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
 
     for (const path of paths) {
       if (matchesAny(path, policy.forbidden.paths)) {
-        raise(policy.forbidden.result, `forbidden path ${path}`)
+        raise('forbidden_path', policy.forbidden.result, `forbidden path ${path}`)
       }
     }
 
     if (policy.specialFiles && change.mode && policy.specialFiles.modes.includes(change.mode)) {
-      raise(policy.specialFiles.result, `symlink or submodule: ${change.path}`)
+      raise('special_file', policy.specialFiles.result, `symlink or submodule: ${change.path}`)
     }
 
     if (policy.protectedLines) {
@@ -126,6 +162,7 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
       )
       if (touched) {
         raise(
+          'protected_line',
           policy.protectedLines.result,
           `security control changed in ${change.path}: ${touched.trim()}`,
         )
@@ -140,6 +177,7 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
       ) {
         externalFound = true
         raise(
+          'external_resource',
           policy.externalResources.result,
           `external resource in ${change.path}: ${line.trim()}`,
         )
@@ -150,10 +188,15 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
         matchesAny(change.path, policy.contentLinks.paths) &&
         contentLink.test(line)
       ) {
-        raise(policy.contentLinks.result, `content link changed in ${change.path}: ${line.trim()}`)
+        raise(
+          'content_link',
+          policy.contentLinks.result,
+          `content link changed in ${change.path}: ${line.trim()}`,
+        )
       }
       if (weakenedPatterns.some((p) => p.test(line))) {
         raise(
+          'weakened_check',
           policy.weakenedTests.result,
           `weakened test or check in ${change.path}: ${line.trim()}`,
         )
@@ -167,6 +210,7 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
       : externalPatterns.map((p) => p.exec(joined)).find(Boolean)
     if (joinedMatch && !isAllowedOrigin(joined, policy.externalResources.allowedOrigins)) {
       raise(
+        'external_resource_multiline',
         policy.externalResources.result,
         `external resource across lines in ${change.path}: ${joinedMatch[0].trim()}`,
       )
@@ -181,6 +225,7 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
       const added = countAssertions(change.addedLines)
       if (removed > added) {
         raise(
+          'removed_assertion',
           policy.weakenedTests.result,
           `${removed - added} assertion(s) removed in ${change.path}`,
         )
@@ -192,22 +237,24 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
       change.status === 'D' &&
       matchesAny(change.path, TEST_FILE)
     ) {
-      raise(policy.weakenedTests.result, `test file deleted: ${change.path}`)
+      raise('deleted_test', policy.weakenedTests.result, `test file deleted: ${change.path}`)
     }
 
     if (matchesAny(change.path, [policy.weakenedTests.snapshotChanges])) {
-      raise(policy.weakenedTests.result, `snapshot changed: ${change.path}`)
+      raise('snapshot_change', policy.weakenedTests.result, `snapshot changed: ${change.path}`)
     }
   }
 
   if (changes.length > policy.limits.maxFilesChanged) {
     raise(
+      'file_limit',
       policy.limits.result,
       `${changes.length} files changed (limit ${policy.limits.maxFilesChanged})`,
     )
   }
   if (linesChanged > policy.limits.maxLinesChanged) {
     raise(
+      'line_limit',
       policy.limits.result,
       `${linesChanged} lines changed (limit ${policy.limits.maxLinesChanged})`,
     )
@@ -219,11 +266,21 @@ export function evaluate(policy: Policy, changes: FileChange[]): GateResult {
   if (!allPaths.every((p) => matchesAny(p, r0))) {
     const outside = allPaths.filter((p) => !matchesAny(p, r1))
     if (outside.length > 0)
-      raise(policy.forbidUnlisted ? 'R3' : 'R2', `outside allowed paths: ${outside.join(', ')}`)
-    else raise('R1', 'code change in allowed paths')
+      raise(
+        'unlisted_path',
+        policy.forbidUnlisted ? 'R3' : 'R2',
+        `outside allowed paths: ${outside.join(', ')}`,
+      )
+    else raise(null, 'R1', 'code change in allowed paths')
   }
 
-  return { level, reasons, files, linesChanged }
+  return {
+    level,
+    reasons,
+    files,
+    linesChanged,
+    blockedRules: ruleCodes.filter((code) => blocked.has(code)),
+  }
 }
 
 export function parseNameStatus(output: string): Pick<FileChange, 'path' | 'oldPath' | 'status'>[] {

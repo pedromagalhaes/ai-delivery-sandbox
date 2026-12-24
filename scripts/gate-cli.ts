@@ -48,3 +48,4 @@ const result = evaluate(policy, changes)
 
 writeFileSync(outPath, JSON.stringify(result, null, 2))
 console.log(`Gate: ${result.level ?? 'no changes'}`)
+if (result.level === 'R3') console.log('Blocked rules:', JSON.stringify(result.blockedRules))
