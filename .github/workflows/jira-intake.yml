@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       repository: ${{ steps.intake.outputs.repository }}
+      marker: ${{ steps.intake.outputs.marker }}
       target: ${{ steps.intake.outputs.target }}
       sha: ${{ steps.intake.outputs.sha }}
       checks: ${{ steps.profile.outputs.checks }}
@@ -79,7 +80,7 @@ jobs:
           retention-days: 1
 
   checks:
-    name: Check target baseline
+    name: Check target baseline ${{ needs.intake.outputs.marker }} ${{ needs.intake.outputs.target }} ${{ needs.intake.outputs.sha }}
     needs: intake
     if: inputs.mode == 'transition' && needs.intake.outputs.sha != ''
     permissions:
@@ -135,4 +136,4 @@ jobs:
       - if: contains(fromJSON(needs.intake.outputs.checks), 'test:e2e')
         run: pnpm exec playwright install --with-deps chromium
       - if: contains(fromJSON(needs.intake.outputs.checks), 'test:e2e')
-        run: pnpm test:e2e
+        run: pnpm test:e2e --workers=2

@@ -1,3 +1,4 @@
+import { awaitBaseline } from './baseline.ts'
 import { codexResult } from './codex-result.ts'
 import { clarificationDiagnostic } from './clarification.ts'
 import { analysisSchema } from './requirements.ts'
@@ -32,6 +33,19 @@ const temp = required('RUNNER_TEMP')
 verifyController(process.env, 'delivery')
 if (mode === 'pin') {
   const pinned = await resolveTarget(target, required('GITHUB_TOKEN'))
+  const deliveryMode = required('DELIVERY_MODE')
+  if (deliveryMode === 'deliver') {
+    await awaitBaseline(
+      {
+        key: required('JIRA_KEY'),
+        change: required('CHANGE_ID'),
+        target,
+        sha: pinned.sha,
+        controller: required('GITHUB_SHA'),
+      },
+      required('GITHUB_TOKEN'),
+    )
+  } else if (deliveryMode !== 'access') throw new Error('Invalid delivery mode')
   output('target', plan.name)
   output('branch', platform.defaultBranch)
   output('app', platform.appSlug)

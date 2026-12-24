@@ -68,6 +68,12 @@ pnpm type-check
 pnpm test
 ```
 
+For a quick offline check, run `pnpm test:delivery`. It exercises Jira input,
+baseline polling, approval, requirements and risk decisions with fixtures.
+Use `pnpm test:watch baseline.spec` for just the automatic start conditions.
+Neither command dispatches a workflow or tests live model behaviour.
+Run all checks above before submitting changes.
+
 ## Setup
 
 | What | Where |

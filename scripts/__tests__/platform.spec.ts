@@ -115,7 +115,13 @@ it('uses the controller file from its own checkout even when publishing in the t
     ],
     {
       cwd: root,
-      env: { ...env, GITHUB_TOKEN: 'mock', GITHUB_OUTPUT: output, RUNNER_TEMP: root },
+      env: {
+        ...env,
+        DELIVERY_MODE: 'access',
+        GITHUB_TOKEN: 'mock',
+        GITHUB_OUTPUT: output,
+        RUNNER_TEMP: root,
+      },
       encoding: 'utf8',
     },
   )

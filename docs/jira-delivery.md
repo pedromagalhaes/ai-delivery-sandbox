@@ -80,14 +80,22 @@ Leave the sandbox Actions variable `JIRA_DELIVERY_APPROVAL` unset for access
 checks. The following steps are only for an explicitly approved paid run.
 
 1. Review the request and its target. The configured Jira approver makes a
-   fresh **To Do** to **Ready for AI** transition. Check the baseline job.
+   fresh **To Do** to **Ready for AI** transition. Wait for the intake receipt.
    Read the numeric change ID from the receipt `jira-dry-run-NAU-4-<id>`.
 2. Select the [agent profile](agent-profiles.md). Set `JIRA_DELIVERY_APPROVAL`
    to `NAU-4:<id>:nau-web:codex` for the default Codex profile or
    `NAU-4:<id>:nau-web` for explicit Claude Code with that exact ID.
    Dispatch **deliver** with the same key, ID and target. Confirm `public_demo`
    only for fictional requests whose changes may be disclosed publicly.
-   The workflow checks this before reserving the approval. The proxy uses a
+   Dispatch as soon as the receipt exists, even while the baseline runs.
+   The access job polls GitHub every 10 seconds for up to 12 minutes using
+   read-only Actions metadata. It requires a unique receipt and successful
+   first intake attempt on the same controller commit, ticket transition,
+   target and target commit. A skipped baseline cannot authorize delivery.
+   The wait uses runner time and counts towards the original 15-minute
+   approval window. It does not reserve the approval or call the model.
+   Access-only dispatches do not wait. Jira alone never starts a paid run.
+   The workflow checks public scope before reserving the approval. The proxy uses a
    configured per-run budget (USD 1 for NAU). Claude Code also applies its own CLI limit.
    Metering can lag an in-flight request.
 3. The workflow checks the latest status transition, actor and unchanged
