@@ -1,10 +1,16 @@
+import { previewWorkflow } from './workflow-profiles.ts'
 import { platform, verifyController } from './platform.ts'
 import { targetPlan } from './targets.ts'
 import { validKey } from './jira.ts'
 
 const [mode, repo, actor] = process.argv.slice(2)
 const env = process.env
-if (mode === 'validate') {
+if (mode === 'events') {
+  const { observeDelivery } = await import('./observe-delivery.ts')
+  console.log(JSON.stringify(await observeDelivery(repo ?? ''), null, 2))
+} else if (mode === 'workflow') {
+  console.log(JSON.stringify(previewWorkflow(platform.workflow), null, 2))
+} else if (mode === 'validate') {
   for (const name of platform.repositories.keys()) targetPlan(name)
   console.log('Valid platform configuration')
 } else if (mode === 'labels') {

@@ -6,7 +6,7 @@
   "scripts": {
     "type-check": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:delivery": "vitest run baseline.spec jira.spec jira-delivery.spec requirements.spec gate.spec",
+    "test:delivery": "vitest run jira-sync.spec delivery-events.spec workflow-profiles.spec baseline.spec jira.spec jira-delivery.spec requirements.spec gate.spec",
     "test:watch": "vitest",
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint .",

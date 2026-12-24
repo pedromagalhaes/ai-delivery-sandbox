@@ -466,6 +466,8 @@ jobs:
           GH_TOKEN: ${{ steps.target.outputs.token }}
           CHECKED_TREE: ${{ needs.gate.outputs.tree }}
         run: bash ../pipeline/scripts/publish-jira.sh
+      - name: Record confirmed delivery events
+        run: node pipeline/scripts/jira-delivery-cli.ts events
       - name: Append the public record in the sandbox
         env:
           GH_TOKEN: ${{ steps.log.outputs.token }}
