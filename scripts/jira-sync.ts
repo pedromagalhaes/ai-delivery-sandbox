@@ -1,5 +1,5 @@
 import { SyncFailure, syncRequest, type SyncStage } from './sync-diagnostic.ts'
-import { issueUrl, issueQuery, parseJiraIssue } from './jira.ts'
+import { matchesApprovalStatus, issueUrl, issueQuery, parseJiraIssue } from './jira.ts'
 import { observeDelivery, verifyClaim } from './observe-delivery.ts'
 import { platform } from './platform.ts'
 import { targetPlan } from './targets.ts'
@@ -18,18 +18,33 @@ type Options = {
 type Change = {
   id: string
   author: { accountId: string }
-  items: { fieldId: string; fromString: string; toString: string }[]
+  items: { fieldId: string; from?: string; to?: string; fromString: string; toString: string }[]
 }
 
-function approval(history: Change[], status: string, options: Options, evidence: Evidence) {
+function approval(
+  history: Change[],
+  status: string,
+  statusId: string | undefined,
+  options: Options,
+  evidence: Evidence,
+) {
   const prior = evidence.events.slice(1).reverse()
   for (const change of history.slice().reverse()) {
     const item = change.items[0]
-    if (!item || item.fieldId !== 'status' || item.toString !== status) break
+    if (!item || item.fieldId !== 'status') break
+    if (
+      platform.workflow.approval.toId
+        ? typeof statusId !== 'string' ||
+          typeof item.from !== 'string' ||
+          !/^[1-9]\d{0,19}$/.test(item.from) ||
+          item.to !== statusId
+        : item.toString !== status
+    )
+      break
     if (
       change.author.accountId === options.approver &&
-      status === platform.jira.triggerStatus &&
-      item.fromString === platform.jira.fromStatus &&
+      matchesApprovalStatus('to', statusId, status) &&
+      matchesApprovalStatus('from', item.from, item.fromString) &&
       typeof change.id === 'string'
     )
       return change.id
@@ -37,6 +52,7 @@ function approval(history: Change[], status: string, options: Options, evidence:
     const index = prior.findIndex((plan) => plan.transition === status)
     if (index < 0) break
     prior.splice(0, index + 1)
+    statusId = item.from
     status = item.fromString
   }
   throw new SyncFailure('approval', 'approval_mismatch', 'Unverified Jira revision')
@@ -172,7 +188,7 @@ export async function checkJiraAccount(options: AccountOptions, post: boolean) {
       issue.fields?.summary !== 'Jira sync connection test'
     )
       throw new SyncFailure(stage, 'issue_mismatch', 'Unexpected demo issue', 200)
-    if (issue.fields.status?.name !== platform.jira.fromStatus)
+    if (!matchesApprovalStatus('from', issue.fields.status?.id, issue.fields.status?.name))
       throw new SyncFailure(stage, 'status_mismatch', 'Unexpected demo issue', 200)
     if (issue.fields.creator?.accountId !== approver)
       throw new SyncFailure(stage, 'creator_mismatch', 'Unexpected demo issue', 200)
@@ -249,7 +265,7 @@ export async function syncJira(options: Options) {
     page.values.length !== total - offset
   )
     throw new SyncFailure('history', 'invalid_response', 'Incomplete history', 200)
-  const change = approval(page.values, ticket.status, options, evidence)
+  const change = approval(page.values, ticket.status, ticket.statusId, options, evidence)
   if (evidence.branchChange !== null && change !== evidence.branchChange)
     throw new SyncFailure('approval', 'approval_mismatch', 'Approval mismatch')
   await verifyClaim(run, key, change)
@@ -277,6 +293,10 @@ export async function syncJira(options: Options) {
       matches.length !== 1 ||
       typeof match.id !== 'string' ||
       !/^\d+$/.test(match.id) ||
+      (platform.workflow.approval.toId !== undefined &&
+        (typeof match.to.id !== 'string' ||
+          !/^[1-9]\d{0,19}$/.test(match.to.id) ||
+          match.to.id === platform.workflow.approval.toId)) ||
       match.isGlobal !== false ||
       match.isAvailable === false ||
       !['new', 'indeterminate'].includes(match.to.statusCategory?.key)

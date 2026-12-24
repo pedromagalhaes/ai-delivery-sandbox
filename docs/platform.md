@@ -49,8 +49,12 @@ node scripts/profile-cli.ts storefront ../storefront
 ## Workflow profiles
 
 The [NAU controller](../nau.platform.yml) uses the Jira assisted profile.
-Intake and delivery use the exact approval status names under
-`workflow.approval`. The same mappings drive [delivery events](#delivery-events) and offline previews.
+Set both `workflow.approval.fromId` and `workflow.approval.toId` to distinct
+positive decimal Jira status IDs for the project. These identify individual
+statuses, not categories or transition actions. Intake, delivery and sync
+check the IDs even when the displayed names differ. A missing or mismatched
+ID fails closed. The connection test requires the initial status ID on both
+reads. Profiles omitting both IDs retain exact name matching. The same mappings drive [delivery events](#delivery-events) and offline previews.
 No profile sends comments, moves tickets, generates test plans or calls a
 model when previewed. Use the pinned Node version from the controller root.
 

@@ -1,6 +1,12 @@
 import { isTarget } from './targets.ts'
 import { platform } from './platform.ts'
 
+export function matchesApprovalStatus(side: 'from' | 'to', id: unknown, name: unknown) {
+  const approval = platform.workflow.approval
+  const expected = side === 'from' ? approval.fromId : approval.toId
+  return expected === undefined ? name === approval[side] : id === expected
+}
+
 export function validKey(key: string) {
   return (
     key.startsWith(platform.jira.project + '-') &&
@@ -113,8 +119,10 @@ export function parseJiraIssue(data: unknown, key: string, fromTransition: boole
   if (!validKey(key) || issue.key !== key || object(fields.project).key !== platform.jira.project) {
     throw new Error('Jira issue or project mismatch')
   }
-  const status = required(object(fields.status).name, 'status')
-  if (fromTransition && status !== platform.jira.triggerStatus)
+  const current = object(fields.status)
+  const status = required(current.name, 'status')
+  const statusId = typeof current.id === 'string' ? current.id : undefined
+  if (fromTransition && !matchesApprovalStatus('to', statusId, status))
     throw new Error('Unexpected Jira status')
 
   function custom(name: string, optional = false) {
@@ -136,6 +144,7 @@ export function parseJiraIssue(data: unknown, key: string, fromTransition: boole
     source: 'jira' as const,
     key,
     status,
+    ...(statusId ? { statusId } : {}),
     title: required(fields.summary, 'summary'),
     ...readDescription(fields.description, custom(platform.jira.criteriaField, true)),
     requestType:
@@ -216,8 +225,8 @@ export async function latestJiraChange(key: string, cloudId: string, authorizati
   const statuses = change.items.map(object).filter((item) => item.fieldId === 'status')
   if (
     statuses.length !== 1 ||
-    statuses[0]?.fromString !== platform.jira.fromStatus ||
-    statuses[0]?.['toString'] !== platform.jira.triggerStatus
+    !matchesApprovalStatus('from', statuses[0]?.from, statuses[0]?.fromString) ||
+    !matchesApprovalStatus('to', statuses[0]?.to, statuses[0]?.['toString'])
   ) {
     throw new Error('Expected a fresh configured status transition')
   }
