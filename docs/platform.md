@@ -48,7 +48,7 @@ node scripts/profile-cli.ts storefront ../storefront
 
 ## Workflow profiles
 
-The [NAU controller](../nau.platform.yml) uses the Jira advisory profile.
+The [NAU controller](../nau.platform.yml) uses the Jira assisted profile.
 Intake and delivery use the exact approval status names under
 `workflow.approval`. The same mappings drive [delivery events](#delivery-events) and offline previews.
 No profile sends comments, moves tickets, generates test plans or calls a
@@ -168,7 +168,7 @@ their existing read access. The ticket must stay approved through publication.
 Sync uses only the last confirmed event. It never replays an earlier
 In Progress transition, starts a delivery, approves work or marks QA complete.
 
-1. Keep NAU on advisory for evaluation. Restrict the controller's
+1. Use advisory to disable all posts. NAU uses assisted for manually confirmed comments. Restrict the controller's
    `jira-sync` environment to the protected default branch and require owner
    review before provisioning access. Use a separate Jira service identity
    restricted to the approved project. Allow reading the account, issue,
@@ -208,6 +208,16 @@ where applicable. There is no automatic retry. Jira and GitHub cannot be
 locked together. If a timeout or concurrent edit occurs, inspect the issue
 and deployment before another dispatch. Keep bot comments visible and
 intact for duplicate detection.
+
+### Connection test
+
+Use a new issue created by the configured approver with the exact summary
+`Jira sync connection test`. Leave it at the initial status with no comments.
+In Jira delivery sync, leave the run ID empty. Use `check-account` to verify
+identity and read access. In assisted mode only, `test-comment` requires
+the issue key followed by `:test-comment` as confirmation and the environment
+review. It sends fixed text, verifies the author and suppresses duplicates.
+This diagnostic never represents a delivery or modifies its approval.
 
 ## Version 1 limits
 

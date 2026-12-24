@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { platform } from '../platform.ts'
-import { syncJira } from '../jira-sync.ts'
+import { checkJiraAccount, syncJira } from '../jira-sync.ts'
 import { readFileSync } from 'node:fs'
 
 const opts = {
@@ -238,4 +238,90 @@ it('isolates the owner dispatch from the agent', () => {
   expect(workflow).toContain('default: preview')
   expect(workflow).toContain('environment: jira-sync')
   expect(workflow).not.toMatch(/contents: write|JIRA_API_TOKEN|OPENAI|run-agent|pull_request/)
+})
+
+function demoSetup() {
+  platform.workflow.profile = 'assisted'
+  const fields = {
+    project: { key: 'NAU' },
+    creator: { accountId: opts.approver },
+    status: { name: 'To Do' },
+    summary: 'Jira sync connection test',
+    updated: '2026-01-01T10:00:00Z',
+  }
+  const demo = {
+    fields,
+    bot: opts.bot,
+    comments: [] as unknown[],
+    writes: [] as string[],
+    changed: false,
+  }
+  let reads = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (url, init) => {
+      const u = new URL(String(url))
+      if (u.host !== 'api.atlassian.com' || init?.redirect !== 'error')
+        throw Error('Unsafe request')
+      if (u.pathname.endsWith('/rest/api/3/myself')) return Response.json({ accountId: demo.bot })
+      if (u.pathname.endsWith('/issue/' + opts.key)) {
+        if (reads++ && demo.changed) fields.updated = '2026-01-01T10:01:00Z'
+        return Response.json({ key: opts.key, fields })
+      }
+      if (!u.pathname.endsWith('/issue/' + opts.key + '/comment')) throw Error('Wrong endpoint')
+      if (init.method === 'POST') {
+        demo.writes.push(String(init.body))
+        demo.comments.push({ ...JSON.parse(String(init.body)), author: { accountId: opts.bot } })
+        return new Response(null, { status: 201 })
+      }
+      return Response.json({ startAt: 0, total: demo.comments.length, comments: demo.comments })
+    }),
+  )
+  return demo
+}
+const demoOptions = { ...opts, confirmation: opts.key + ':test-comment' }
+it('checks identity without writes, then verifies one fixed comment and suppresses duplicates', async () => {
+  const demo = demoSetup()
+  expect(await checkJiraAccount(demoOptions, false)).toEqual({
+    accountVerified: true,
+    commentVerified: false,
+    posted: false,
+  })
+  expect(demo.writes).toHaveLength(0)
+  expect(await checkJiraAccount(demoOptions, true)).toEqual({
+    accountVerified: true,
+    commentVerified: true,
+    posted: true,
+  })
+  expect((await checkJiraAccount(demoOptions, true)).posted).toBe(false)
+  expect(demo.writes).toHaveLength(1)
+  expect(demo.writes[0]).toContain('No delivery was started.')
+})
+it('refuses a real issue, another creator, another writer, concurrent edits or existing discussion', async () => {
+  const demo = demoSetup()
+  demo.fields.summary = 'Normal ticket'
+  await expect(checkJiraAccount(demoOptions, true)).rejects.toThrow('Unexpected demo issue')
+  demo.fields.summary = 'Jira sync connection test'
+  demo.fields.creator.accountId = 'other'
+  await expect(checkJiraAccount(demoOptions, true)).rejects.toThrow('Unexpected demo issue')
+  demo.fields.creator.accountId = opts.approver
+  demo.bot = 'other'
+  await expect(checkJiraAccount(demoOptions, true)).rejects.toThrow('Unexpected Jira writer')
+  demo.bot = opts.bot
+  demo.comments.push({ author: { accountId: 'other' } })
+  await expect(checkJiraAccount(demoOptions, true)).rejects.toThrow('Unexpected demo comments')
+  expect(demo.writes).toHaveLength(0)
+})
+it('checks for edits immediately before posting', async () => {
+  const demo = demoSetup()
+  demo.changed = true
+  await expect(checkJiraAccount(demoOptions, true)).rejects.toThrow('Demo changed')
+  expect(demo.writes).toHaveLength(0)
+})
+it('requires explicit confirmation and assisted mode even for a test', async () => {
+  const demo = demoSetup()
+  await expect(checkJiraAccount(opts, true)).rejects.toThrow('Test not authorised')
+  platform.workflow.profile = 'advisory'
+  await expect(checkJiraAccount(demoOptions, true)).rejects.toThrow('Test not authorised')
+  expect(demo.writes).toHaveLength(0)
 })

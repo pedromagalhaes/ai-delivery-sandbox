@@ -7,16 +7,16 @@ on:
         required: true
         type: string
       delivery_run:
-        description: Original delivery run ID
-        required: true
+        description: Original delivery run ID (leave empty for a connection test)
+        required: false
         type: string
       mode:
         type: choice
-        options: [preview, apply]
+        options: [preview, apply, check-account, test-comment]
         required: true
         default: preview
       confirmation:
-        description: For apply only, enter ISSUE-123:RUN-1:event from the preview
+        description: Use ISSUE-123:RUN-1:event for apply or ISSUE-123:test-comment for the demo
         type: string
 
 permissions:

@@ -13,7 +13,7 @@ jira:
   unknownTarget: Not sure
 workflow:
   provider: jira
-  profile: advisory
+  profile: assisted
   approval:
     from: To Do
     to: Ready for AI
