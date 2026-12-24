@@ -16,9 +16,17 @@ git apply --whitespace=nowarn --index --binary "$RUNNER_TEMP/patch/changes.patch
 git config user.name "$BOT_NAME"
 git config user.email "$BOT_EMAIL"
 title="$JIRA_KEY change for $AGENT_TARGET"
+if [[ "${MANUAL_QA:-false}" == true ]]; then
+  [[ "$level" == R0 ]]
+  title="$JIRA_KEY manual QA validation for $AGENT_TARGET (no AI)"
+fi
 git commit -q -m "$title"
 [[ "$(git rev-parse 'HEAD^{tree}')" == "$CHECKED_TREE" ]]
 git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+if [[ "${MANUAL_QA:-false}" == true ]]; then
+  jq --arg sha "$(git rev-parse HEAD)" --arg tree "$CHECKED_TREE" '.manualHead=$sha | .manualTree=$tree' "$record" > "$record.tmp"
+  mv "$record.tmp" "$record"
+fi
 set --
 if [[ "$level" == R2 ]]; then set -- --draft; fi
 url="$(gh pr create --repo "$repo" --base "$base" --head "$branch" --title "$title" \

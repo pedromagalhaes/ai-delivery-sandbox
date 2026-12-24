@@ -1,3 +1,4 @@
+import { manualQA } from './manual-qa.ts'
 import { deliveryEvent, deliveryEvents } from './delivery-events.ts'
 import { awaitBaseline } from './baseline.ts'
 import { codexResult } from './codex-result.ts'
@@ -29,6 +30,7 @@ function output(key: string, value: string) {
   appendFileSync(required('GITHUB_OUTPUT'), key + '=' + value + '\n')
 }
 const mode = process.argv[2]
+const manual = process.env.MANUAL_QA === 'true'
 const target = required('AGENT_TARGET')
 const plan = targetPlan(target)
 const temp = required('RUNNER_TEMP')
@@ -81,6 +83,7 @@ if (mode === 'pin') {
     binding.approval,
     mode === 'recheck' ? publicationTime(required('RESERVATION'), binding, now) : now,
     agentProfile(required('AGENT_PROFILE')).name,
+    manual,
   )
   if (mode === 'claim') {
     const receipt = reservationReceipt(binding, now)
@@ -88,11 +91,13 @@ if (mode === 'pin') {
     output('reservation', receipt)
   }
   if (mode === 'prepare') {
-    writeFileSync(temp + '/analysis.md', approval.analysis, { mode: 0o600, flag: 'wx' })
-    writeFileSync(temp + '/analysis-schema.json', JSON.stringify(analysisSchema), { flag: 'wx' })
-    writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })
-    writeFileSync(temp + '/agent-commands', plan.agentCommands.join('\n') + '\n', { flag: 'wx' })
     console.log('Delivery event:', JSON.stringify(deliveryEvent(binding.runId, 'started')))
+    if (!manual) {
+      writeFileSync(temp + '/analysis.md', approval.analysis, { mode: 0o600, flag: 'wx' })
+      writeFileSync(temp + '/analysis-schema.json', JSON.stringify(analysisSchema), { flag: 'wx' })
+      writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })
+      writeFileSync(temp + '/agent-commands', plan.agentCommands.join('\n') + '\n', { flag: 'wx' })
+    }
   }
 } else if (mode === 'events') {
   const file = temp + '/run.json'
@@ -105,15 +110,16 @@ if (mode === 'pin') {
 } else if (mode === 'result') {
   const read = (name: string) => readFileSync(temp + '/agent-output/' + name, 'utf8')
   const implementationStarted = existsSync(temp + '/agent-output/implementation.md')
-  const metadata =
-    agentProfile(required('AGENT_PROFILE')).name === 'codex'
+  const metadata = manual
+    ? { decision: 'implement', costUsd: 0, turns: 0, manualChange: manualQA.id }
+    : agentProfile(required('AGENT_PROFILE')).name === 'codex'
       ? codexResult(read('agent-run.json'), read('proxy-log.jsonl'), read('duration-ms'))
       : publicResult(
           read('result.json'),
           read('agent-run.json'),
           implementationStarted ? read('analysis-run.json') : undefined,
         )
-  if (metadata.decision === 'needs_info') {
+  if (!('manualChange' in metadata) && metadata.decision === 'needs_info') {
     const diagnostic = clarificationDiagnostic(metadata.needsInfoReason, implementationStarted)
     Object.assign(metadata, diagnostic.metadata)
     console.log(diagnostic.summary)
@@ -138,7 +144,7 @@ if (mode === 'pin') {
     ticket,
     targetRepo: target,
     baseSha: required('BASE_SHA'),
-    model: agentProfile(required('AGENT_PROFILE')).model,
+    model: manual ? null : agentProfile(required('AGENT_PROFILE')).model,
     createdAt: new Date().toISOString(),
     runUrl,
     ...metadata,

@@ -1,3 +1,4 @@
+import { manualQA } from '../manual-qa.ts'
 import { spawnSync } from 'node:child_process'
 import { SyncFailure, syncDiagnostic } from '../sync-diagnostic.ts'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -104,6 +105,9 @@ function setup() {
     closed: false,
     stop: false,
     postStatus: 204,
+    reflectPost: false,
+    manualHead: sha,
+    tree: sha,
   }
   const writes: { url: string; data: string }[] = []
   let reads = 0
@@ -114,11 +118,30 @@ function setup() {
       if (options.headers && new Headers(options.headers).has('Authorization'))
         throw Error('credential leak')
       if (u.pathname.includes('/approvals/')) return Response.json(fixture.claim)
+      if (u.pathname.includes('/contents/manual-qa/'))
+        return Response.json({
+          ...record,
+          manualChange: manualQA.id,
+          manualHead: fixture.manualHead,
+          manualTree: sha,
+          model: null,
+          turns: 0,
+          costUsd: 0,
+          risk: 'R0',
+        })
+      if (u.pathname.endsWith('/git/commits/' + sha))
+        return Response.json({ sha, tree: { sha: fixture.tree } })
       if (u.pathname.includes('/contents/'))
         return Response.json(
           fixture.stop ? { ...record, outcome: 'blocked', prNumber: null, prUrl: null } : record,
         )
-      if (u.pathname.endsWith('/pulls/1')) return Response.json({ ...pr, merged: !fixture.closed })
+      if (u.pathname.endsWith('/pulls/1'))
+        return Response.json({
+          ...pr,
+          head: { ...pr.head, sha },
+          merged_by: { login: platform.operator },
+          merged: !fixture.closed,
+        })
       if (u.pathname.endsWith('/deployments')) return Response.json([deployment])
       if (u.pathname.endsWith('/statuses')) return Response.json(fixture.failed ? [] : [status])
       if (u.pathname.endsWith('/jobs/3')) return Response.json(job)
@@ -126,6 +149,11 @@ function setup() {
     if (u.host !== 'api.atlassian.com') throw Error('unexpected destination')
     if (options.method === 'POST') {
       writes.push({ url: u.pathname, data: String(options.body) })
+      if (fixture.reflectPost)
+        fixture.comments.push({
+          body: JSON.parse(String(options.body)).body,
+          author: { accountId: 'sync' },
+        })
       return new Response(null, { status: fixture.postStatus })
     }
     if (u.pathname.endsWith('/rest/api/3/myself'))
@@ -485,3 +513,66 @@ it.each(['10006', 10006, undefined])(
     expect(writes).toHaveLength(0)
   },
 )
+
+const manualOptions = { ...opts, run: 'manual-qa/123' }
+function setupManual() {
+  const state = setup()
+  platform.workflow.profile = 'assisted'
+  const issue = state.fixture.issue
+  Object.assign(issue.names, { customfield_2: 'Request type' })
+  Object.assign(issue.fields, {
+    summary: manualQA.title,
+    description: [manualQA.description, 'Acceptance criteria:', ...manualQA.criteria].join('\n'),
+    customfield_2: { value: 'Content update' },
+  })
+  state.fixture.reflectPost = true
+  state.fixture.postStatus = 201
+  return state
+}
+it('previews and posts a single manual QA checklist only after deployment', async () => {
+  const { fixture, writes } = setupManual()
+  const preview = await syncJira({ ...manualOptions, apply: false })
+  expect(preview).toMatchObject({
+    event: '123-1:deployed',
+    transition: null,
+    comment: true,
+    applied: false,
+  })
+  expect(writes).toHaveLength(0)
+  expect((await syncJira(manualOptions)).applied).toBe(true)
+  expect(writes[0]!.url).toMatch(/\/comment$/)
+  for (const edit of manualQA.edits) expect(writes[0]!.data).toContain(edit.after)
+  expect(fixture.comments).toHaveLength(1)
+  expect((await syncJira(manualOptions)).applied).toBe(false)
+  expect(writes).toHaveLength(1)
+})
+it.each([
+  { manualHead: 'b'.repeat(40) },
+  { tree: 'b'.repeat(40) },
+  { failed: true },
+  { closed: true },
+  { claim: { runId: '321' } },
+])('rejects unverified manual evidence %#', async (patch) => {
+  const { fixture, writes } = setupManual()
+  Object.assign(fixture, patch)
+  await expect(syncJira(manualOptions)).rejects.toMatchObject({
+    stage: expect.stringMatching(/^(claim|evidence)$/),
+  })
+  expect(writes).toHaveLength(0)
+})
+it('never promotes manual QA to a status transition', async () => {
+  const { writes } = setupManual()
+  platform.workflow.profile = 'automated'
+  await expect(syncJira(manualOptions)).rejects.toThrow('verified deployment')
+  expect(writes).toHaveLength(0)
+})
+
+it('reports missing readback without retrying a manual QA post', async () => {
+  const { fixture, writes } = setupManual()
+  fixture.reflectPost = false
+  await expect(syncJira(manualOptions)).rejects.toMatchObject({
+    stage: 'comment_verify',
+    category: 'comment_mismatch',
+  })
+  expect(writes).toHaveLength(1)
+})

@@ -1,3 +1,4 @@
+import { manualQA, requireManualTicket } from './manual-qa.ts'
 import { SyncFailure, syncRequest, type SyncStage } from './sync-diagnostic.ts'
 import { matchesApprovalStatus, issueUrl, issueQuery, parseJiraIssue } from './jira.ts'
 import { observeDelivery, verifyClaim } from './observe-delivery.ts'
@@ -80,7 +81,12 @@ function scenario(input: string, pt: boolean) {
     : 'Reproduce the conditions described in the request.'
 }
 
-function instructions(evidence: Evidence, criteria: string[], description: string) {
+function instructions(
+  evidence: Evidence,
+  criteria: string[],
+  description: string,
+  manual: boolean,
+) {
   const count = criteria.length
   const plan = evidence.events.at(-1)!
   const qa = plan.qa
@@ -115,10 +121,21 @@ function instructions(evidence: Evidence, criteria: string[], description: strin
           ? 'Confirma a versão no ambiente de destino. Reproduz o cenário do pedido com dados de teste.'
           : 'Confirm the version in the target environment. Reproduce the requested scenario with test data.',
       )
-      criteria.forEach((text, index) => {
-        const label = pt ? 'Critério' : 'Criterion'
-        lines.push(label + ' ' + (index + 1) + ' · ' + scenario(text, pt))
-      })
+      if (manual) {
+        lines.push(
+          pt
+            ? 'Critério 1 · Em Runs, pesquisa por um valor sem resultados. Confirma a mensagem nos dois idiomas.'
+            : 'Criterion 1 · In Runs, search for a value with no matches. Check the message in both languages.',
+          ...manualQA.edits.map((edit) => edit.locale.toUpperCase() + ' · ' + edit.after),
+          pt
+            ? 'Critério 2 · Limpa os filtros e confirma que a lista volta a aparecer.'
+            : 'Criterion 2 · Clear filters and verify the list returns.',
+        )
+      } else
+        criteria.forEach((text, index) => {
+          const label = pt ? 'Critério' : 'Criterion'
+          lines.push(label + ' ' + (index + 1) + ' · ' + scenario(text, pt))
+        })
       if (!count) lines.push(scenario(description, pt))
       lines.push(
         pt
@@ -231,11 +248,26 @@ export async function checkJiraAccount(options: AccountOptions, post: boolean) {
 }
 
 export async function syncJira(options: Options) {
-  const { run, key, authorization, approver, bot, apply, confirmation } = options
+  const { key, authorization, approver, bot, apply, confirmation } = options
+  const manual = options.run.startsWith('manual-qa/')
+  const run = manual ? options.run.slice('manual-qa/'.length) : options.run
   if (!bot.trim() || !approver.trim() || bot === approver || !authorization)
     throw new SyncFailure('configuration', 'configuration', 'Separate identity required')
-  const evidence = await observeDelivery(run)
+  const evidence = await observeDelivery(run, manual)
   const plan = evidence.events.at(-1)!
+  if (
+    manual &&
+    (plan.event !== 'deployed' ||
+      !plan.qa ||
+      !plan.comment ||
+      plan.transition !== null ||
+      platform.workflow.profile !== 'assisted')
+  )
+    throw new SyncFailure(
+      'evidence',
+      'evidence_mismatch',
+      'Manual QA requires a verified deployment',
+    )
   if (evidence.ticket !== key || (plan.event === 'pr_created' && !evidence.open))
     throw new SyncFailure('evidence', 'evidence_mismatch', 'Delivery mismatch')
   if (apply && (platform.workflow.profile === 'advisory' || confirmation !== key + ':' + plan.id))
@@ -250,6 +282,13 @@ export async function syncJira(options: Options) {
     }
   }
   const ticket = await readTicket('issue_read')
+  if (manual) {
+    try {
+      requireManualTicket(ticket)
+    } catch {
+      throw new SyncFailure('issue_read', 'issue_mismatch', 'Manual QA scope mismatch', 200)
+    }
+  }
   if (ticket.targetRepository !== evidence.target)
     throw new SyncFailure('issue_read', 'issue_mismatch', 'Target mismatch', 200)
   const first = await request('history', '/changelog?maxResults=1')
@@ -269,7 +308,7 @@ export async function syncJira(options: Options) {
   if (evidence.branchChange !== null && change !== evidence.branchChange)
     throw new SyncFailure('approval', 'approval_mismatch', 'Approval mismatch')
   await verifyClaim(run, key, change)
-  const lines = instructions(evidence, ticket.acceptanceCriteria, ticket.description)
+  const lines = instructions(evidence, ticket.acceptanceCriteria, ticket.description, manual)
   const result = { event: plan.id, transition: plan.transition, comment: plan.comment, lines }
   if (!apply || (!plan.transition && !plan.comment)) return { ...result, applied: false }
   if ((await request('identity', '/myself')).accountId !== bot)
@@ -339,11 +378,41 @@ export async function syncJira(options: Options) {
   }
   if (!body.transition && !plan.comment) return { ...result, applied: false }
   if (
-    JSON.stringify(await observeDelivery(run)) !== JSON.stringify(evidence) ||
+    JSON.stringify(await observeDelivery(run, manual)) !== JSON.stringify(evidence) ||
     JSON.stringify(await readTicket('issue_recheck')) !== JSON.stringify(ticket)
   )
     throw new SyncFailure('issue_recheck', 'revision_changed', 'Delivery changed')
   if (body.transition) await request('transition_post', '/transitions', body)
-  else await request('comment_post', '/comment', comment)
+  else {
+    await request('comment_post', '/comment', comment)
+    if (manual) {
+      const page = await request('comment_verify', '/comment?maxResults=100')
+      if (
+        page.startAt !== 0 ||
+        !Array.isArray(page.comments) ||
+        page.total !== page.comments.length
+      )
+        throw new SyncFailure('comment_verify', 'invalid_response', 'Incomplete comments', 200)
+      const posted = page.comments.filter(
+        (c: { author?: { accountId?: string }; body?: typeof comment.body }) =>
+          c?.author?.accountId === bot && c.body?.content?.[0]?.content?.[0]?.text === lines[0],
+      )
+      const content = posted[0]?.body?.content
+      if (
+        posted.length !== 1 ||
+        !Array.isArray(content) ||
+        content.length !== lines.length ||
+        !lines.every(
+          (line, i) => content[i]?.content?.length === 1 && content[i].content[0].text === line,
+        )
+      )
+        throw new SyncFailure(
+          'comment_verify',
+          'comment_mismatch',
+          'Manual QA comment not verified',
+          200,
+        )
+    }
+  }
   return { ...result, applied: true }
 }

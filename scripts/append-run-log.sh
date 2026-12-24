@@ -6,6 +6,8 @@ set -euo pipefail
 RECORD="$1"
 NAME="${2:-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}}"
 BRANCH="run-log"
+folder=runs
+if [[ "${MANUAL_QA:-false}" == true ]]; then folder=manual-qa; fi
 URL="${RUN_LOG_URL:-https://x-access-token:${GH_TOKEN:-}@github.com/${GITHUB_REPOSITORY:-}.git}"
 DIR="$(mktemp -d)"
 
@@ -27,17 +29,17 @@ for attempt in 1 2 3; do
     git add README.md
   fi
 
-  if [[ -e "runs/$NAME.json" ]]; then
-    echo "runs/$NAME.json already logged"
+  if [[ -e "$folder/$NAME.json" ]]; then
+    echo "$folder/$NAME.json already logged"
     exit 0
   fi
-  mkdir -p runs
-  cp "$RECORD" "runs/$NAME.json"
-  git add "runs/$NAME.json"
+  mkdir -p "$folder"
+  cp "$RECORD" "$folder/$NAME.json"
+  git add "$folder/$NAME.json"
   git commit --quiet -m "Log run $NAME"
 
   if git push --quiet origin "HEAD:refs/heads/$BRANCH"; then
-    echo "Logged runs/$NAME.json"
+    echo "Logged $folder/$NAME.json"
     exit 0
   fi
   echo "Push rejected (attempt $attempt), retrying"

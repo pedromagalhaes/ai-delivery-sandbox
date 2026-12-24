@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       delivery_run:
-        description: Original delivery run ID (leave empty for a connection test)
+        description: Original run ID or manual-qa/ID (empty for connection tests)
         required: false
         type: string
       mode:

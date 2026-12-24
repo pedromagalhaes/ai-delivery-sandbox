@@ -252,3 +252,50 @@ ruleset prevents deletion and non-fast-forward updates. A normal commit can
 still change an existing file, so keep an independent backup and check
 that prior approval records are unchanged before restoring service.
 Never replay a paid delivery as a recovery test.
+
+## Manual QA validation without a model
+
+This opt-in path opens a real pull request with one reviewed R0 text change.
+It uses the same approval, baseline, reservation, risk checks, tests and PR
+review as delivery. It skips model credentials, tool installation for agents,
+requirements inference and the agent runner. GitHub Actions still runs.
+Use only public demo content. The proposed change is defined in
+[manual-qa.ts](../scripts/manual-qa.ts). Jira cannot supply a patch or path.
+
+1. With the assisted profile and QA evidence enabled, create a Task targeting
+   `nau-web` with request type `Content update`. Use the exact summary
+   **Explain how to restore all runs after an empty search** and the description
+   below. Leave the separate acceptance criteria field empty.
+
+   ```text
+   Update only the empty results message in Run history in English and European Portuguese.
+
+   Acceptance criteria:
+   - EN · No runs match these filters. Clear the filters to see all runs. PT · Nenhuma execução corresponde a estes filtros. Limpa os filtros para ver todas as execuções.
+   - Clearing the filters restores the results without changing the controls.
+   ```
+
+2. Have the configured human approver review the wording and move the ticket
+   from the initial status to the configured approval status. Run Jira intake
+   in `transition` mode and check the target and transition ID.
+3. Set `JIRA_DELIVERY_APPROVAL` to
+   `<key>:<change_id>:nau-web:manual-qa:runs-empty-v1`. Dispatch Jira target
+   delivery on the same main revision with `mode=deliver`, `agent=project`,
+   `manual_qa=true`, the target, key, change ID and `public_demo=true`.
+   Use the original approval window. Clear the approval variable after completion.
+   The same transition cannot fund another attempt. The original strings must
+   still match in both languages. A changed baseline requires a newly reviewed
+   change and approval.
+4. Review the two lines and required checks. Only the operator may merge.
+   Leave the Jira ticket unchanged. Wait for the latest Pages deployment
+   to succeed for this exact merge and checked tree.
+5. Follow the [protected sync procedure](platform.md#jira-sync) with
+   `delivery_run=manual-qa/<numeric-run-id>`. Preview first. Verify the two
+   messages and evidence, then apply with `<key>:<numeric-run-id>-1:deployed`.
+   Both dispatches require environment approval. The bot can only post the
+   checklist. QA must execute it. A failed readback requires manual inspection
+   before another attempt.
+
+The controller keeps these records in `manual-qa/` on `run-log` with zero
+model cost and a null model. They stay outside the AI run history. The
+approved ticket and checked deployment are mandatory even for a preview.

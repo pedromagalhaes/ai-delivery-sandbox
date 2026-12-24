@@ -1,3 +1,4 @@
+import { manualQA } from './manual-qa.ts'
 import { SyncFailure, syncRequest } from './sync-diagnostic.ts'
 import { deliveryEvent, deliveryEvents, validateRun } from './delivery-events.ts'
 import { validKey } from './jira.ts'
@@ -30,9 +31,25 @@ async function read(path: string, stage: 'claim' | 'evidence' = 'evidence') {
   )
 }
 
-export async function observeDelivery(run: string) {
+export async function observeDelivery(run: string, manual = false) {
   validateRun(run)
-  const record = await read(platform.repository + '/contents/runs/' + run + '-1.json?ref=run-log')
+  const folder = manual ? 'manual-qa' : 'runs'
+  const record = await read(
+    platform.repository + '/contents/' + folder + '/' + run + '-1.json?ref=run-log',
+  )
+  if (
+    manual &&
+    (record.manualChange !== manualQA.id ||
+      record.targetRepo !== manualQA.target ||
+      record.risk !== 'R0' ||
+      record.outcome !== 'pr' ||
+      record.model !== null ||
+      record.costUsd !== 0 ||
+      record.turns !== 0 ||
+      typeof record.manualHead !== 'string' ||
+      !/^[a-f0-9]{40}$/.test(record.manualHead))
+  )
+    throw new SyncFailure('evidence', 'evidence_mismatch', 'Invalid manual delivery')
   const events = deliveryEvents(run, record)
   let branchChange: string | null = null
   let open = false
@@ -43,6 +60,8 @@ export async function observeDelivery(run: string) {
     const prefix = 'ai/jira-' + record.ticket + '-'
     if (
       pr.number !== record.prNumber ||
+      (manual &&
+        (pr.head?.sha !== record.manualHead || pr.merged_by?.login !== platform.operator)) ||
       pr.html_url !== record.prUrl ||
       pr.user?.login !== platform.appSlug + '[bot]' ||
       pr.base?.repo?.full_name !== repo ||
@@ -63,6 +82,16 @@ export async function observeDelivery(run: string) {
       /^[a-f0-9]{40}$/.test(pr.merge_commit_sha)
     ) {
       mergeSha = pr.merge_commit_sha
+      if (manual) {
+        const merged = await read(repo + '/git/commits/' + mergeSha)
+        if (
+          merged.sha !== mergeSha ||
+          typeof record.manualTree !== 'string' ||
+          !/^[a-f0-9]{40}$/.test(record.manualTree) ||
+          merged.tree?.sha !== record.manualTree
+        )
+          throw new SyncFailure('evidence', 'evidence_mismatch', 'Manual QA tree mismatch')
+      }
       events.push(deliveryEvent(run, 'merged'))
       const environment = platform.workflow.deployments.get(record.targetRepo)
       if (
