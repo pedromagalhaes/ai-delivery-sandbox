@@ -193,9 +193,17 @@ it('adds confirmed events to the public record without changing its verdict or l
       AGENT_TARGET: record.targetRepo,
     },
   })
+  const installed = parsePlatform(readFileSync('nau.platform.yml', 'utf8'))
+  expect(installed.workflow.profile).toBe('assisted')
+  const expected = deliveryEvents('123', input).map((entry) => ({
+    ...entry,
+    profile: 'assisted',
+    commentPlanned: entry.event === 'blocked',
+    transitionPlanned: false,
+  }))
   expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
     ...input,
-    deliveryEvents: deliveryEvents('123', input),
+    deliveryEvents: expected,
   })
   expect(log).toContain('123-1:blocked')
   expect(log).not.toMatch(/unlisted_path|NAU-9/)

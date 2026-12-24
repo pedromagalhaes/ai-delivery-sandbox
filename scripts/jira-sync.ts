@@ -124,18 +124,11 @@ function instructions(evidence: Evidence, criteria: string[], description: strin
   return lines
 }
 
-export async function syncJira(options: Options) {
-  const { run, key, cloud, authorization, approver, bot, apply, confirmation } = options
+type AccountOptions = Omit<Options, 'run' | 'apply'>
+
+function jiraRequest({ key, cloud, authorization }: AccountOptions) {
   const base = issueUrl(key, cloud)
-  if (!bot.trim() || !approver.trim() || bot === approver || !authorization)
-    throw new Error('Separate identity required')
-  const evidence = await observeDelivery(run)
-  const plan = evidence.events.at(-1)!
-  if (evidence.ticket !== key || (plan.event === 'pr_created' && !evidence.open))
-    throw new Error('Delivery mismatch')
-  if (apply && (platform.workflow.profile === 'advisory' || confirmation !== key + ':' + plan.id))
-    throw new Error('Sync not authorised')
-  async function request(path: string, body?: unknown) {
+  return async function request(path: string, body?: unknown) {
     const response = await fetch(
       path === '/myself' ? new URL('../myself', base) : base.href + path,
       {
@@ -153,6 +146,71 @@ export async function syncJira(options: Options) {
       throw new Error('Jira sync HTTP ' + response.status)
     if (!body) return response.json()
   }
+}
+
+export async function checkJiraAccount(options: AccountOptions, post: boolean) {
+  const { key, bot, approver, authorization, confirmation } = options
+  if (!bot.trim() || !approver.trim() || !authorization || bot === approver)
+    throw new Error('Separate identity required')
+  if (post && (platform.workflow.profile !== 'assisted' || confirmation !== key + ':test-comment'))
+    throw new Error('Test not authorised')
+  const request = jiraRequest(options)
+  if ((await request('/myself')).accountId !== bot) throw new Error('Unexpected Jira writer')
+  const demo = async () => {
+    const issue = await request('?fields=project,status,summary,creator,updated')
+    if (
+      issue.key !== key ||
+      issue.fields.project.key !== platform.jira.project ||
+      issue.fields.status.name !== platform.jira.fromStatus ||
+      issue.fields.summary !== 'Jira sync connection test' ||
+      issue.fields.creator.accountId !== approver ||
+      !Number.isFinite(Date.parse(issue.fields.updated))
+    )
+      throw new Error('Unexpected demo issue')
+    return issue.fields.updated
+  }
+  const version = await demo()
+  const message =
+    'Jira sync connection verified. This is a test comment only. No delivery was started.'
+  const verified = async () => {
+    const page = await request('/comment?maxResults=2')
+    if (page.startAt !== 0 || !Array.isArray(page.comments) || page.total !== page.comments.length)
+      throw new Error('Incomplete comments')
+    if (!page.total) return false
+    const comment = page.comments[0]
+    if (
+      page.total !== 1 ||
+      comment.author.accountId !== bot ||
+      comment.body.content[0]?.content[0]?.text !== message
+    )
+      throw new Error('Unexpected demo comments')
+    return true
+  }
+  if (await verified()) return { accountVerified: true, commentVerified: true, posted: false }
+  if (!post) return { accountVerified: true, commentVerified: false, posted: false }
+  if ((await demo()) !== version) throw new Error('Demo changed')
+  await request('/comment', {
+    body: {
+      type: 'doc',
+      version: 1,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: message }] }],
+    },
+  })
+  if (!(await verified())) throw new Error('Comment not verified')
+  return { accountVerified: true, commentVerified: true, posted: true }
+}
+
+export async function syncJira(options: Options) {
+  const { run, key, cloud, authorization, approver, bot, apply, confirmation } = options
+  if (!bot.trim() || !approver.trim() || bot === approver || !authorization)
+    throw new Error('Separate identity required')
+  const evidence = await observeDelivery(run)
+  const plan = evidence.events.at(-1)!
+  if (evidence.ticket !== key || (plan.event === 'pr_created' && !evidence.open))
+    throw new Error('Delivery mismatch')
+  if (apply && (platform.workflow.profile === 'advisory' || confirmation !== key + ':' + plan.id))
+    throw new Error('Sync not authorised')
+  const request = jiraRequest(options)
   const ticket = await readJiraIssue(key, false, cloud, authorization)
   if (ticket.targetRepository !== evidence.target) throw new Error('Target mismatch')
   const first = await request('/changelog?maxResults=1')

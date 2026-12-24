@@ -64,7 +64,7 @@ preview event mappings and QA preferences offline. Inspect a recorded Jira
 delivery with `node scripts/platform-cli.ts events <run-id>` to check
 [merge and deployment evidence](docs/platform.md#delivery-events) on GitHub.
 The [manual sync workflow](docs/platform.md#jira-sync) previews a verified
-handoff. NAU remains advisory. Jira writes require a protected identity,
+handoff. NAU uses assisted mode for manually confirmed comments only. Jira writes require a protected identity,
 an enabled profile and explicit operator confirmation.
 
 ## Work on the pipeline
