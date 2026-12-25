@@ -14,6 +14,24 @@ on:
         options:
           - preview
           - transition
+  workflow_call:
+    inputs:
+      issue_key:
+        description: Jira ticket key
+        required: true
+        type: string
+      mode:
+        description: Preview any status or check the configured approval transition
+        required: true
+        type: string
+
+    secrets:
+      JIRA_EMAIL:
+        required: false
+      JIRA_API_TOKEN:
+        required: false
+      JIRA_APPROVER_ID:
+        required: false
 
 permissions:
   contents: read
@@ -35,9 +53,19 @@ jobs:
       sha: ${{ steps.intake.outputs.sha }}
       checks: ${{ steps.profile.outputs.checks }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
+      - uses: ./.github/actions/controller
+        if: job.workflow_repository != github.repository
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -91,11 +119,20 @@ jobs:
       run:
         working-directory: work
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: pipeline
           persist-credentials: false
+      - uses: ./pipeline/.github/actions/controller
+        if: job.workflow_repository != github.repository
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

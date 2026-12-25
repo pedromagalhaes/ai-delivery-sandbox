@@ -33,6 +33,49 @@ on:
         description: I confirm this fictional request and its proposed changes are suitable for public disclosure
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      target:
+        description: Explicit target repository
+        type: string
+        required: true
+      agent:
+        description: Agent override (project uses the approved configuration)
+        type: string
+        default: project
+        required: true
+      mode:
+        description: Check App access or start an approved delivery
+        type: string
+        default: access
+        required: true
+      issue_key:
+        description: Jira key for delivery
+        type: string
+      change_id:
+        description: Approved Jira transition ID for delivery
+        type: string
+      manual_qa:
+        description: Apply reviewed runs-empty-v1 copy only (deliver, project agent, no AI)
+        type: boolean
+        default: false
+      public_demo:
+        description: I confirm this fictional request and its proposed changes are suitable for public disclosure
+        type: boolean
+        default: false
+    secrets:
+      JIRA_EMAIL:
+        required: false
+      JIRA_API_TOKEN:
+        required: false
+      JIRA_APPROVER_ID:
+        required: false
+      AI_AGENT_APP_PRIVATE_KEY:
+        required: false
+      OPENAI_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -68,11 +111,20 @@ jobs:
       model: ${{ steps.profile.outputs.model }}
       cli: ${{ steps.profile.outputs.cli }}
     steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: pipeline
           persist-credentials: false
+      - uses: ./pipeline/.github/actions/controller
+        if: job.workflow_repository != github.repository
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: pipeline/.nvmrc
@@ -178,11 +230,20 @@ jobs:
       preflight: ${{ steps.preflight.outputs.level }}
       blocked_rules: ${{ steps.preflight.outputs.blocked_rules }}
     steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: pipeline
           persist-credentials: false
+      - uses: ./pipeline/.github/actions/controller
+        if: job.workflow_repository != github.repository
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ needs.access.outputs.repository }}
@@ -275,11 +336,20 @@ jobs:
       blocked_rules: ${{ steps.gate.outputs.blocked_rules }}
       tree: ${{ steps.gate.outputs.tree }}
     steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: pipeline
           persist-credentials: false
+      - uses: ./pipeline/.github/actions/controller
+        if: job.workflow_repository != github.repository
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ needs.access.outputs.repository }}
@@ -327,11 +397,20 @@ jobs:
       dist: ${{ steps.dist.outcome }}
       e2e: ${{ steps.e2e.outcome }}
     steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: pipeline
           persist-credentials: false
+      - uses: ./pipeline/.github/actions/controller
+        if: job.workflow_repository != github.repository
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ needs.access.outputs.repository }}
@@ -403,11 +482,20 @@ jobs:
       BASE_SHA: ${{ needs.access.outputs.sha }}
       AGENT_PROFILE: ${{ needs.access.outputs.agent }}
     steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: pipeline
           persist-credentials: false
+      - uses: ./pipeline/.github/actions/controller
+        if: job.workflow_repository != github.repository
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: pipeline/.nvmrc

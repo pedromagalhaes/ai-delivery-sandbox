@@ -1,0 +1,33 @@
+name: Load pinned controller data
+description: Validate the caller and import only the approved configuration files
+inputs:
+  mode:
+    description: Configuration validation or dispatch binding
+    default: bind
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: ${{ github.repository }}
+        ref: ${{ github.sha }}
+        path: controller-input
+        persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /nau.platform.yml
+          /policy/profiles/
+          /.github/workflows/
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: '24.15.0'
+        package-manager-cache: false
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        MODE: ${{ inputs.mode }}
+        ENGINE_SHA: ${{ job.workflow_sha }}
+      run: |
+        set -euo pipefail
+        node "$GITHUB_ACTION_PATH/../../../scripts/controller.ts" "$MODE"
+        echo 'NAU_REUSABLE=true' >> "$GITHUB_ENV"

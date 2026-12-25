@@ -1,0 +1,32 @@
+name: Jira intake (read only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue_key:
+        description: Jira ticket key
+        required: true
+        type: string
+      mode:
+        description: Preview any status or check the configured approval transition
+        required: true
+        type: choice
+        options:
+          - preview
+          - transition
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  nau:
+    name: NAU
+    uses: pedromagalhaes/ai-delivery-sandbox/.github/workflows/jira-intake.yml@ENGINE_REVISION
+    with:
+      issue_key: ${{ inputs.issue_key }}
+      mode: ${{ inputs.mode }}
+    secrets:
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}

@@ -1,0 +1,42 @@
+name: Owner review
+on:
+  workflow_run:
+    workflows: [PR checks, Review event]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: owner-review
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event.repository.is_template != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: controller-input
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: pedromagalhaes/ai-delivery-sandbox
+          ref: ENGINE_REVISION
+          path: pipeline
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: pipeline/.nvmrc
+          package-manager-cache: false
+      - run: node pipeline/scripts/controller.ts review
+        env:
+          ENGINE_SHA: ENGINE_REVISION
+      - run: node pipeline/scripts/platform-cli.ts validate
+      - run: node pipeline/scripts/owner-review.ts
+        env:
+          GH_TOKEN: ${{ github.token }}

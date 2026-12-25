@@ -18,6 +18,26 @@ on:
       confirmation:
         description: Use ISSUE-123:RUN-1:event for apply or ISSUE-123:test-comment for the demo
         type: string
+  workflow_call:
+    inputs:
+      issue_key:
+        description: Approved Jira issue key
+        required: true
+        type: string
+      delivery_run:
+        description: Original run ID or manual-qa/ID (empty for connection tests)
+        required: false
+        type: string
+      mode:
+        type: string
+        required: true
+        default: preview
+      confirmation:
+        description: Use ISSUE-123:RUN-1:event for apply or ISSUE-123:test-comment for the demo
+        type: string
+    secrets:
+      JIRA_APPROVER_ID:
+        required: false
 
 permissions:
   contents: read
@@ -33,10 +53,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
+      - uses: ./.github/actions/controller
+        if: job.workflow_repository != github.repository
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc

@@ -1,0 +1,35 @@
+name: Jira delivery sync
+on:
+  workflow_dispatch:
+    inputs:
+      issue_key:
+        description: Approved Jira issue key
+        required: true
+        type: string
+      delivery_run:
+        description: Original run ID or manual-qa/ID (empty for connection tests)
+        required: false
+        type: string
+      mode:
+        type: choice
+        options: [preview, apply, check-account, test-comment]
+        required: true
+        default: preview
+      confirmation:
+        description: Use ISSUE-123:RUN-1:event for apply or ISSUE-123:test-comment for the demo
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  nau:
+    name: NAU
+    uses: pedromagalhaes/ai-delivery-sandbox/.github/workflows/jira-sync.yml@ENGINE_REVISION
+    with:
+      issue_key: ${{ inputs.issue_key }}
+      delivery_run: ${{ inputs.delivery_run }}
+      mode: ${{ inputs.mode }}
+      confirmation: ${{ inputs.confirmation }}
+    secrets:
+      JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}

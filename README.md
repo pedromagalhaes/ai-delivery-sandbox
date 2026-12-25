@@ -1,4 +1,6 @@
-# AI Delivery Sandbox
+# NAU Engine
+
+[Create a NAU controller](https://github.com/pedromagalhaes/nau-controller-template) · [Installation and upgrades](docs/platform.md)
 
 NAU is a software delivery demo. The requests are fictional. The code changes, checks, pull requests and recorded costs are real.
 

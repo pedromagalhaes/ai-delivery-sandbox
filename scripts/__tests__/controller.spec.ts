@@ -1,0 +1,77 @@
+import { execFileSync } from 'node:child_process'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+  unlinkSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { it, expect } from 'vitest'
+import { callers, readController } from '../controller.ts'
+
+const sha = 'a'.repeat(40)
+it('pins every entry point without inheriting secrets or caller code', () => {
+  expect(() => callers('main')).toThrow('full engine commit')
+  const files = callers(sha)
+  expect(files).toHaveLength(6)
+  for (const { path, text } of files.filter((f) => f.path.includes('jira-'))) {
+    expect(text).not.toContain('secrets: inherit')
+    expect(text).not.toContain('ENGINE_REVISION')
+
+    expect(text).toContain('pedromagalhaes/ai-delivery-sandbox/' + path + '@' + sha)
+    const workflow = readFileSync(path, 'utf8')
+    expect(workflow).toContain('workflow_call:')
+    const jobs = workflow.split('    runs-on: ubuntu-latest').slice(1)
+    expect(jobs.length).toBeGreaterThan(0)
+    for (const job of jobs) {
+      expect(job).toContain('ref: ${{ job.workflow_sha }}')
+      expect(job).toContain('repository: ${{ job.workflow_repository }}')
+      expect(job).toContain('.github/actions/controller')
+    }
+  }
+})
+it('reads only committed data and refuses inconsistent pins, identities and links', ({
+  onTestFinished,
+}) => {
+  const d = mkdtempSync(join(tmpdir(), 'controller-'))
+  onTestFinished(() => rmSync(d, { recursive: true, force: true }))
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: d, encoding: 'utf8', stdio: 'pipe' }).trim()
+  git('init', '-q')
+  function commit() {
+    git('add', '.')
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      'commit',
+      '-qm',
+      'Fixture',
+    )
+    return git('rev-parse', 'HEAD')
+  }
+  mkdirSync(join(d, '.github/workflows'), { recursive: true })
+  for (const { path, text } of callers(sha)) writeFileSync(join(d, path), text)
+  const cfg = readFileSync('controller/nau.platform.yml', 'utf8').replace('vue/web', 'vue/web@shop')
+  writeFileSync(join(d, 'nau.platform.yml'), cfg)
+  mkdirSync(join(d, 'policy/profiles'), { recursive: true })
+  const profile = join(d, 'policy/profiles/shop.json')
+  writeFileSync(profile, '{}')
+  const revision = commit()
+  writeFileSync(profile, 'uncommitted')
+  expect(
+    readController(d, revision, sha, 'example-team/nau-controller').profiles.get('shop.json'),
+  ).toBe('{}')
+  expect(() => readController(d, revision, sha, 'other/nau-controller')).toThrow('identity')
+  expect(() => readController(d, revision, 'b'.repeat(40))).toThrow('pin')
+  expect(() => readController(d, sha, sha)).toThrow('revision')
+  unlinkSync(profile)
+  symlinkSync('../../nau.platform.yml', profile)
+  const bad = commit()
+  expect(() => readController(d, bad, sha)).toThrow('regular')
+})
