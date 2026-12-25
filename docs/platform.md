@@ -261,3 +261,17 @@ public demo artifacts. Use fictional requests and public code only.
 Private checkouts and confidential workloads require additional controls.
 The NAU website, public snapshot and Pages redirect are separate from the
 delivery engine. Do not enable the NAU Pages deployment for a client.
+
+## Versioned controllers
+
+The NAU engine currently lives in ai-delivery-sandbox. Generate a fresh controller from a clean reviewed checkout using Node 24.15.0.
+
+```sh
+node scripts/controller.ts create ../nau-controller-template
+```
+
+The destination must be new. For upgrades generate into a new directory and review all six workflows together before replacing the installed workflows by pull request. Never overwrite the installation settings or layouts. GitHub does not update repositories created from a template automatically.
+
+Use GitHub.com and permit the pinned reusable workflows and their pinned actions. Each job loads the engine at job.workflow_sha and reads only committed platform and named layout data from the caller at github.sha. The caller stays responsible for repository identity, secrets, run-log and approvals. Intake and delivery must use the same controller commit. Protected Jira sync secrets stay in the caller's jira-sync environment. Run the read-only validation before configuring secrets. A green template check alone does not verify installed permissions.
+
+Keep existing installations in place until their own dry run passes. To migrate a controller preserve its repository identity, run-log, approval history, protections and environment reviewers. Never run two delivery controllers against the same approval.

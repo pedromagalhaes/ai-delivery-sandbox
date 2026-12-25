@@ -1,0 +1,59 @@
+name: Jira target delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Explicit target repository
+        type: string
+        required: true
+      agent:
+        description: Agent override (project uses the approved configuration)
+        type: choice
+        options: [project, codex, claude-code]
+        default: project
+        required: true
+      mode:
+        description: Check App access or start an approved delivery
+        type: choice
+        options: [access, deliver]
+        default: access
+        required: true
+      issue_key:
+        description: Jira key for delivery
+        type: string
+      change_id:
+        description: Approved Jira transition ID for delivery
+        type: string
+      manual_qa:
+        description: Apply reviewed runs-empty-v1 copy only (deliver, project agent, no AI)
+        type: boolean
+        default: false
+      public_demo:
+        description: I confirm this fictional request and its proposed changes are suitable for public disclosure
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  nau:
+    name: NAU
+    uses: pedromagalhaes/ai-delivery-sandbox/.github/workflows/jira-delivery.yml@ENGINE_REVISION
+    with:
+      target: ${{ inputs.target }}
+      agent: ${{ inputs.agent }}
+      mode: ${{ inputs.mode }}
+      issue_key: ${{ inputs.issue_key }}
+      change_id: ${{ inputs.change_id }}
+      manual_qa: ${{ inputs.manual_qa }}
+      public_demo: ${{ inputs.public_demo }}
+    secrets:
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+      AI_AGENT_APP_PRIVATE_KEY: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

@@ -8,7 +8,8 @@ export async function awaitBaseline(request: Request, token: string) {
   const { key, change, target, sha, controller } = request
   if (!validKey(key) || !/^\d+$/.test(change) || !token) throw new Error('Invalid baseline request')
   const marker = `jira-dry-run-${key}-${change}`
-  const name = `Check target baseline ${marker} ${target} ${sha}`
+  const prefix = process.env.NAU_REUSABLE === 'true' ? 'NAU / ' : ''
+  const name = prefix + `Check target baseline ${marker} ${target} ${sha}`
   async function get(path: string) {
     const response = await fetch(
       `https://api.github.com/repos/${platform.repository}/actions/${path}`,

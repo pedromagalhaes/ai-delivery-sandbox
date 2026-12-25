@@ -1,0 +1,26 @@
+name: Controller validation
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: Validate controller
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require immutable workflow identity
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: pipeline
+          persist-credentials: false
+      - uses: ./pipeline/.github/actions/controller
+        with:
+          mode: check
+      - run: node pipeline/scripts/platform-cli.ts validate

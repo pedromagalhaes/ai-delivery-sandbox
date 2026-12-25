@@ -1,0 +1,10 @@
+name: PR checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: NAU
+    uses: pedromagalhaes/ai-delivery-sandbox/.github/workflows/controller-check.yml@ENGINE_REVISION

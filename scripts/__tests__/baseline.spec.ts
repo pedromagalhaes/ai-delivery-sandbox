@@ -106,3 +106,15 @@ it('stops polling when the wait window expires', async () => {
   await expect(awaitBaseline(request, 'mock')).rejects.toThrow('wait expired')
   expect(fetcher).toHaveBeenCalledTimes(2)
 })
+
+it('requires the exact reusable intake job name in a controller run', async () => {
+  vi.stubEnv('NAU_REUSABLE', 'true')
+  try {
+    mock(receipt, run, { jobs: [job] })
+    await expect(awaitBaseline(request, 'mock')).rejects.toThrow('baseline')
+    mock(receipt, run, { jobs: [{ ...job, name: 'NAU / ' + job.name }] })
+    await awaitBaseline(request, 'mock')
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
