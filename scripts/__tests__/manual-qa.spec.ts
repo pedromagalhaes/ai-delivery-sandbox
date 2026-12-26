@@ -1,3 +1,4 @@
+import type { JiraIssue } from '../delivery-ticket.ts'
 import { parseJiraIssue } from '../jira.ts'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,7 @@ afterEach(() => {
 })
 it('requires a separate approval, fresh human transition and exact manual scope', () => {
   platform.workflow.profile = 'assisted'
-  const ticket = {
+  const ticket: JiraIssue = {
     source: 'jira' as const,
     key: 'NAU-11',
     status: 'Ready for AI',
@@ -25,7 +26,7 @@ it('requires a separate approval, fresh human transition and exact manual scope'
     requestType: 'Content update',
     acceptanceCriteria: [...manualQA.criteria],
   }
-  const approval = 'NAU-11:123:nau-web:manual-qa:runs-empty-v1'
+  const approval = 'NAU-11:123:nau-web:manual-qa:runs-empty-v2'
   const check = (enabled = approval, actor = 'owner', manual = true, age = 0) =>
     authorize(
       ticket,
@@ -38,11 +39,16 @@ it('requires a separate approval, fresh human transition and exact manual scope'
       'codex',
       manual,
     )
+  expect(() => check('NAU-11:123:nau-web:manual-qa:runs-empty-v1')).toThrow('approval mismatch')
   expect(check()).toMatchObject({ claim: 'approvals/NAU-11-123.json', analysis: '', prompt: '' })
   expect(() => check('NAU-11:123:nau-web:codex')).toThrow('approval mismatch')
   expect(() => check('NAU-11:123:nau-web:codex', 'owner', false)).toThrow('explicit mode')
   expect(() => check(approval, 'bot')).toThrow('Unapproved')
   expect(() => check(approval, 'owner', true, 900001)).toThrow('Stale')
+  ticket.title = manualQA.retiredTitle
+  expect(() => check()).toThrow('Unexpected manual')
+  expect(() => check('NAU-11:123:nau-web:codex', 'owner', false)).toThrow('explicit mode')
+  ticket.title = manualQA.title
   ticket.description += ' extra'
   expect(() => check()).toThrow('Unexpected manual')
 })

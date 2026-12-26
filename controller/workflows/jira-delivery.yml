@@ -26,7 +26,7 @@ on:
         description: Approved Jira transition ID for delivery
         type: string
       manual_qa:
-        description: Apply reviewed runs-empty-v1 copy only (deliver, project agent, no AI)
+        description: Apply reviewed runs-empty-v2 copy only (deliver, project agent, no AI)
         type: boolean
         default: false
       public_demo:

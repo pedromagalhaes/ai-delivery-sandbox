@@ -6,21 +6,23 @@ import { platform } from './platform.ts'
 const edits = [
   {
     locale: 'en',
-    before: 'No runs match these filters. Try clearing the filters.',
-    after: 'No runs match these filters. Clear the filters to see all runs.',
+    before: 'No runs match these filters. Clear the filters to see all runs.',
+    after: 'No runs match these filters. Select “Clear filters” to see all runs.',
   },
   {
     locale: 'pt',
-    before: 'Nenhuma execução corresponde a estes filtros. Experimenta limpar os filtros.',
-    after:
+    before:
       'Nenhuma execução corresponde a estes filtros. Limpa os filtros para ver todas as execuções.',
+    after:
+      'Nenhuma execução corresponde a estes filtros. Seleciona «Limpar filtros» para ver todas as execuções.',
   },
 ] as const
 
 export const manualQA = {
-  id: 'runs-empty-v1',
+  id: 'runs-empty-v2',
+  retiredTitle: 'Explain how to restore all runs after an empty search',
   target: 'nau-web',
-  title: 'Explain how to restore all runs after an empty search',
+  title: 'Name the Clear filters button in empty run history results',
   description:
     'Update only the empty results message in Run history in English and European Portuguese.',
   criteria: [
