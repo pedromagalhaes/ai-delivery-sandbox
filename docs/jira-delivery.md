@@ -321,6 +321,13 @@ Use only public demo content. The proposed change is defined in
    checklist. QA must execute it. A failed readback requires manual inspection
    before another attempt.
 
+For a deployed manual checklist only, the original approval still identifies
+the delivery after one renewal. The last three changes must be the PR's
+original approval, its reversal and a fresh approval, all by the designated
+approver, with only the configured status IDs changing. Any intervening edit
+blocks recovery, even if reverted. The ticket must still match the reviewed
+scenario. The original claim stays bound to its run and cannot start another delivery.
+
 The controller keeps these records in `manual-qa/` on `run-log` with zero
 model cost and a null model. They stay outside the AI run history. The
 approved ticket and checked deployment are mandatory even for a preview.

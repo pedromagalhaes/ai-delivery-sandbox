@@ -159,7 +159,7 @@ function setup() {
     if (u.pathname.endsWith('/rest/api/3/myself'))
       return Response.json({ accountId: fixture.writer })
     if (u.pathname.endsWith('/changelog'))
-      return Response.json({ total: history.length, startAt: 0, values: history })
+      return Response.json({ total: fixture.history.length, startAt: 0, values: fixture.history })
     if (u.pathname.endsWith('/transitions'))
       return Response.json({ transitions: fixture.transitions })
     if (u.pathname.endsWith('/comment'))
@@ -529,6 +529,68 @@ function setupManual() {
   state.fixture.postStatus = 201
   return state
 }
+function renewedManual() {
+  const state = setupManual()
+  Object.assign(platform.workflow.approval, statusIds)
+  Object.assign(state.fixture.issue.fields.status, { id: statusIds.toId })
+  state.fixture.history = ['55', '56', '57'].map((id, i) => ({
+    id,
+    author: { accountId: opts.approver },
+    items: [
+      {
+        fieldId: 'status',
+        from: i === 1 ? statusIds.toId : statusIds.fromId,
+        to: i === 1 ? statusIds.fromId : statusIds.toId,
+        fromString: i === 1 ? 'Ready for AI' : 'To Do',
+        toString: i === 1 ? 'To Do' : 'Ready for AI',
+      },
+    ],
+  }))
+  return state
+}
+it('uses only the original claim after a manual status renewal', async () => {
+  const { fetchMock, writes } = renewedManual()
+  expect((await syncJira({ ...manualOptions, apply: false })).applied).toBe(false)
+  expect(writes).toHaveLength(0)
+  expect((await syncJira(manualOptions)).applied).toBe(true)
+  expect((await syncJira(manualOptions)).applied).toBe(false)
+  expect(writes).toHaveLength(1)
+  const claims = fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.includes('/approvals/'))
+  expect(claims).toHaveLength(3)
+  for (const url of claims) expect(url).toContain('/approvals/NAU-7-55.json')
+})
+it.each([
+  'wrong claim',
+  'other actor',
+  'mixed',
+  'intervening',
+  'wrong status',
+  'duplicate',
+  'missing',
+  'ordinary',
+  'requirements',
+  'race',
+])('blocks unsafe renewal: %s', async (kind) => {
+  const { fixture, writes } = renewedManual()
+  const history = fixture.history
+  const back = history[1]!
+  const edit = { ...back.items[0]!, fieldId: 'description' }
+  if (kind === 'wrong claim') history[0]!.id = '54'
+  if (kind === 'other actor') back.author.accountId = 'sync'
+  if (kind === 'mixed') back.items.push(edit)
+  if (kind === 'intervening') history.splice(1, 0, { ...back, items: [edit] })
+  if (kind === 'wrong status') Object.assign(back.items[0]!, { to: '999' })
+  if (kind === 'duplicate') back.id = '55'
+  if (kind === 'missing') history.shift()
+  if (kind === 'requirements') fixture.issue.fields.description += ' changed'
+  if (kind === 'race') fixture.change = true
+  await expect(syncJira(kind === 'ordinary' ? opts : manualOptions)).rejects.toMatchObject({
+    stage: kind === 'requirements' ? 'issue_read' : kind === 'race' ? 'issue_recheck' : 'approval',
+  })
+  expect(writes).toHaveLength(0)
+})
 it('previews and posts a single manual QA checklist only after deployment', async () => {
   const { fixture, writes } = setupManual()
   const preview = await syncJira({ ...manualOptions, apply: false })

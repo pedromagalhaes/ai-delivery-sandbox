@@ -22,6 +22,27 @@ type Change = {
   items: { fieldId: string; from?: string; to?: string; fromString: string; toString: string }[]
 }
 
+function manualRenewal(history: Change[], original: string, approver: string) {
+  const { fromId, toId } = platform.workflow.approval
+  const cycle = history.slice(-3)
+  if (!fromId || !toId || fromId === toId || cycle.length !== 3 || cycle[0]?.id !== original)
+    return false
+  return cycle.every((change, index) => {
+    const item = change?.items?.[0]
+    return (
+      typeof change?.id === 'string' &&
+      /^[1-9]\d{0,19}$/.test(change.id) &&
+      (index === 0 || BigInt(change.id) > BigInt(cycle[index - 1]!.id)) &&
+      change.author?.accountId === approver &&
+      Array.isArray(change.items) &&
+      change.items.length === 1 &&
+      item?.fieldId === 'status' &&
+      item.from === (index === 1 ? toId : fromId) &&
+      item.to === (index === 1 ? fromId : toId)
+    )
+  })
+}
+
 function approval(
   history: Change[],
   status: string,
@@ -304,9 +325,12 @@ export async function syncJira(options: Options) {
     page.values.length !== total - offset
   )
     throw new SyncFailure('history', 'invalid_response', 'Incomplete history', 200)
-  const change = approval(page.values, ticket.status, ticket.statusId, options, evidence)
-  if (evidence.branchChange !== null && change !== evidence.branchChange)
-    throw new SyncFailure('approval', 'approval_mismatch', 'Approval mismatch')
+  let change = approval(page.values, ticket.status, ticket.statusId, options, evidence)
+  if (evidence.branchChange !== null && change !== evidence.branchChange) {
+    if (!manual || !manualRenewal(page.values, evidence.branchChange, approver))
+      throw new SyncFailure('approval', 'approval_mismatch', 'Approval mismatch')
+    change = evidence.branchChange
+  }
   await verifyClaim(run, key, change)
   const lines = instructions(evidence, ticket.acceptanceCriteria, ticket.description, manual)
   const result = { event: plan.id, transition: plan.transition, comment: plan.comment, lines }
