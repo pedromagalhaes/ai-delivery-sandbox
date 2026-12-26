@@ -1,16 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
-import { platform } from './platform.ts'
+import { fileURLToPath } from 'node:url'
+import { readController } from './controller.ts'
+import { parsePlatform, platform as installed } from './platform.ts'
 import { approvalValue, agentProfile } from './agent-profiles.ts'
 import { validKey } from './jira.ts'
-import { isTarget } from './targets.ts'
 
 const variable = 'JIRA_DELIVERY_APPROVAL'
-const { repository: repo, defaultBranch: branch, operator } = platform
-const base = 'repos/' + repo
-const actions = base + '/actions'
-const url = 'https://github.com/' + repo + '/actions/runs/'
-
 function command(program: string, ...args: string[]) {
   try {
     return execFileSync(program, args, {
@@ -24,22 +20,43 @@ function command(program: string, ...args: string[]) {
 }
 
 export async function startDelivery(args: string[], runCommand = command) {
+  const external = args[0] === '--controller'
+  const sha = external ? runCommand('git', 'rev-parse', 'HEAD') : ''
+  let platform = installed
+  if (external) {
+    const engine = fileURLToPath(new URL('../', import.meta.url))
+    const revision = runCommand('git', '-C', engine, 'rev-parse', 'HEAD')
+    if (runCommand('git', '-C', engine, 'status', '--porcelain'))
+      throw new Error('Use a clean engine checkout')
+    platform = parsePlatform(readController(process.cwd(), sha, revision).config)
+    args = args.slice(1)
+  }
+  const { repository: repo, defaultBranch: branch, operator } = platform
+  const base = 'repos/' + repo
+  const actions = base + '/actions'
+  const url = 'https://github.com/' + repo + '/actions/runs/'
+
   const [key, target, model, limit, confirmation] = args
   if (
     args.length !== 5 ||
     !key ||
-    !validKey(key) ||
-    !isTarget(target) ||
+    !validKey(key, platform.jira.project) ||
+    !target ||
+    !platform.repositories.has(target) ||
+    !platform.allowed.includes('codex') ||
     model !== agentProfile('codex').model ||
     limit !== platform.perRunUsd.toFixed(2) ||
     confirmation !== '--confirm-public-delivery'
   )
     throw new Error('Invalid delivery confirmation')
   const gh = (...parts: string[]) => runCommand('gh', ...parts)
-  const sha = runCommand('git', 'rev-parse', 'HEAD')
+  const controllerSha = sha || runCommand('git', 'rev-parse', 'HEAD')
   const verify = () => {
     if (
-      !/^[a-f0-9]{40}$/.test(sha) ||
+      !/^[a-f0-9]{40}$/.test(controllerSha) ||
+      (external &&
+        (runCommand('git', 'rev-parse', 'HEAD') !== controllerSha ||
+          runCommand('git', 'status', '--porcelain'))) ||
       runCommand(
         'git',
         'status',
@@ -50,7 +67,7 @@ export async function startDelivery(args: string[], runCommand = command) {
         'scripts/platform.ts',
       ) ||
       gh('api', 'user', '--jq', '.login') !== operator ||
-      gh('api', base + '/commits/' + branch, '--jq', '.sha') !== sha
+      gh('api', base + '/commits/' + branch, '--jq', '.sha') !== controllerSha
     )
       throw new Error('Unexpected operator or controller revision')
   }
@@ -77,7 +94,7 @@ export async function startDelivery(args: string[], runCommand = command) {
       const run = get('runs/' + id)
       if (
         String(run.id) !== id ||
-        run.head_sha !== sha ||
+        run.head_sha !== controllerSha ||
         run.head_branch !== branch ||
         run.head_repository?.full_name !== repo ||
         run.event !== 'workflow_dispatch' ||
@@ -114,7 +131,14 @@ export async function startDelivery(args: string[], runCommand = command) {
     '.sha',
   )
   const jobs = get('runs/' + intake + '/attempts/1/jobs')
-  const expected = 'Check target baseline ' + artifact.name + ' ' + target + ' ' + targetSha
+  const expected =
+    (external ? 'NAU / ' : '') +
+    'Check target baseline ' +
+    artifact.name +
+    ' ' +
+    target +
+    ' ' +
+    targetSha
   if (
     !/^[a-f0-9]{40}$/.test(targetSha) ||
     jobs.jobs.filter((job: { name: string }) => job.name === expected).length !== 1 ||

@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  unlinkSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
@@ -95,17 +103,38 @@ it('checks real staged blobs twice, restores only reviewed E2E expectations and 
     join(controller, 'policy/profiles/store.json'),
     JSON.stringify({ paths, tests: { [unit]: approved, [browser]: approved } }),
   )
+  const registry = join(controller, 'policy/browser')
+  mkdirSync(registry)
+  writeFileSync(
+    join(registry, 'checks.json'),
+    JSON.stringify([
+      { target: 'storefront', ticket: 'APP-1', spec: 'search.spec.ts', coverage: 'Search' },
+    ]),
+  )
+  writeFileSync(join(registry, 'search.spec.ts.txt'), 'reviewed test')
+  let ticket = 'APP-2'
   const gate = (...args: string[]) => {
-    run(process.execPath, [
-      join(controller, 'scripts/gate-cli.ts'),
-      join(controller, 'policy/policy.json'),
-      join(dir, 'result.json'),
-      'storefront',
-      ...args,
-    ])
+    run(
+      process.execPath,
+      [
+        join(controller, 'scripts/gate-cli.ts'),
+        join(controller, 'policy/policy.json'),
+        join(dir, 'result.json'),
+        'storefront',
+        ...args,
+      ],
+      { JIRA_KEY: ticket },
+    )
     return JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'))
   }
   expect(gate().level).toBe('R2')
+  ticket = 'APP-1'
+  for (const mode of [[], ['--staged']]) {
+    const blocked = gate(...mode)
+    expect(blocked.level).toBe('R3')
+    expect(blocked.blockedRules).toContain('unlisted_path')
+  }
+  ticket = 'APP-2'
   const result = join(dir, 'agent-output')
   mkdirSync(result)
   writeFileSync(
@@ -143,6 +172,7 @@ it('checks real staged blobs twice, restores only reviewed E2E expectations and 
     run(process.execPath, [join(controller, 'scripts/reviewed-baseline.ts')], {
       AGENT_TARGET: 'storefront',
       CHECKED_TREE: sha,
+      JIRA_KEY: ticket,
     })
   git('restore', '--source=HEAD', '--staged', '--worktree', '--', 'e2e')
   restore(tree)
@@ -159,4 +189,16 @@ it('checks real staged blobs twice, restores only reviewed E2E expectations and 
   write(unit, after)
   write('src/other.ts', 'const x = 1')
   expect(gate().blockedRules).toContain('unlisted_path')
+  ticket = 'APP-1'
+  expect(() => restore(tree)).toThrow(/Protected test changed/)
+  git('restore', '--source=HEAD', '--staged', '--worktree', '--', unit, browser)
+  git('rm', '--cached', 'src/other.ts')
+  unlinkSync(join(cwd, 'src/other.ts'))
+  write('src/App.vue', '<template>Search</template>')
+  expect(gate().level).toBe('R1')
+  const clean = git('write-tree')
+  restore(clean)
+  expect(readFileSync(join(cwd, 'e2e/nau-search.spec.ts'), 'utf8')).toBe('reviewed test')
+  expect(git('write-tree')).toBe(clean)
+  expect(() => restore(clean)).toThrow(/EEXIST/)
 })

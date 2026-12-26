@@ -70,8 +70,50 @@ it('reads only committed data and refuses inconsistent pins, identities and link
   expect(() => readController(d, revision, sha, 'other/nau-controller')).toThrow('identity')
   expect(() => readController(d, revision, 'b'.repeat(40))).toThrow('pin')
   expect(() => readController(d, sha, sha)).toThrow('revision')
+  const folder = join(d, 'policy/browser')
+  mkdirSync(folder)
+  const spec = join(folder, 'search.spec.ts')
+  const manifest = join(folder, 'checks.json')
+  const row = { target: 'storefront', ticket: 'APP-1', spec: 'search.spec.ts', coverage: 'Search' }
+  writeFileSync(manifest, JSON.stringify([row]))
+  writeFileSync(spec, 'reviewed test')
+  const pinned = commit()
+  writeFileSync(spec, 'uncommitted test')
+  expect([...readController(d, pinned, sha).browser.keys()]).toEqual(['checks.json'])
+  expect(readController(d, pinned, sha, undefined, true).browser.get('search.spec.ts.txt')).toBe(
+    'reviewed test',
+  )
+  unlinkSync(spec)
+  symlinkSync('../../nau.platform.yml', spec)
+  const linked = commit()
+  expect(() => readController(d, linked, sha)).toThrow('regular')
+  unlinkSync(spec)
+  unlinkSync(manifest)
   unlinkSync(profile)
   symlinkSync('../../nau.platform.yml', profile)
   const bad = commit()
   expect(() => readController(d, bad, sha)).toThrow('regular')
+})
+
+it('stages browser fixtures only for checks after tree verification and binds the same ticket to both gates', () => {
+  const workflow = readFileSync('.github/workflows/jira-delivery.yml', 'utf8')
+  const checks = workflow.split('\n  checks:\n')[1]!.split('\n  publish:\n')[0]!
+  expect(workflow.match(/mode: checks/g)).toHaveLength(1)
+  expect(checks).toContain('mode: checks')
+  expect(checks).toMatch(/git write-tree[\s\S]+reviewed-baseline\.ts[\s\S]+pnpm test:e2e/)
+  expect(workflow).toContain('JIRA_KEY: ${{ inputs.issue_key }}')
+  expect(workflow.match(/scripts\/gate-cli\.ts/g)).toHaveLength(2)
+  expect(readFileSync('.github/workflows/jira-intake.yml', 'utf8')).toMatch(
+    /TARGET: \$\{\{ needs.intake.outputs.target \}\}\s+JIRA_KEY: \$\{\{ inputs.issue_key \}\}/,
+  )
+})
+
+it('requires controller validation and pinned engine tests under the existing protected check', () => {
+  const checks = callers(sha).find((file) => file.path.endsWith('/pr-checks.yml'))!.text
+  expect(checks).toContain('name: Lint, type-check, unit tests, build')
+  expect(checks).toContain('needs: validate')
+  expect(checks).toContain('if: always()')
+  expect(checks).toContain('test "$RESULT" = success')
+  expect(checks).toContain('ref: ' + sha)
+  expect(checks).toContain('pnpm test')
 })

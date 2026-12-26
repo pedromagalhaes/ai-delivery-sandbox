@@ -1,3 +1,4 @@
+import { browserChecks } from './browser-check.ts'
 import { loadRepositoryProfile } from './repository-profile.ts'
 import { stackProfile } from './stack-profiles.ts'
 import { platform } from './platform.ts'
@@ -7,22 +8,34 @@ export function isTarget(value: unknown): value is string {
   return typeof value === 'string' && platform.repositories.has(value)
 }
 
-export function targetPlan(name: string) {
+export function targetPlan(name: string, ticket = '') {
   const config = platform.repositories.get(name)
   if (!config) throw new Error('Unknown target repository')
   const base = stackProfile(config.stack, config.profile)
   const layout = config.layout ? loadRepositoryProfile(config.layout, base.R1) : null
+  const checks = browserChecks(platform)
+  const browser = checks.find((row) => row.ticket === ticket)
+  if (browser && browser.target !== name) throw new Error('Browser check target mismatch')
+  const delegated = checks.some((row) => row.target === name)
+  const writableFiles = layout && browser ? layout.paths : undefined
   return {
+    browser,
+    delegated,
+    writableFiles,
     name,
     repository: platform.organisation + '/' + name,
     ...base,
+    layout: config.layout,
     reviewedTests: layout?.tests,
-    ...(layout ? { R0: [], R1: [...layout.paths, ...Object.keys(layout.tests)] } : {}),
+    ...(layout
+      ? { R0: [], R1: writableFiles ?? [...layout.paths, ...Object.keys(layout.tests)] }
+      : {}),
   }
 }
 
-export function targetPolicy(name: string, shared: Policy): Policy {
-  const config = targetPlan(name)
+export function targetPolicy(name: string, shared: Policy, ticket = ''): Policy {
+  const config = targetPlan(name, ticket)
+  if (config.delegated && !ticket) throw new Error('Missing ticket for browser checks')
   return {
     ...shared,
     contentLinks: undefined,

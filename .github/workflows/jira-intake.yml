@@ -150,6 +150,7 @@ jobs:
         env:
           BASE_SHA: ${{ needs.intake.outputs.sha }}
           TARGET: ${{ needs.intake.outputs.target }}
+          JIRA_KEY: ${{ inputs.issue_key }}
         run: |
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
           node ../pipeline/scripts/gate-cli.ts ../pipeline/policy/policy.json "$RUNNER_TEMP/gate.json" "$TARGET"

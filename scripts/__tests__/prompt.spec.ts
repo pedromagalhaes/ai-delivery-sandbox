@@ -63,7 +63,7 @@ it.each(['codex', 'claude-code'])(
     }
     expect(implementation).toContain('local typed label map')
     expect(implementation).toContain('retain coverage')
-    expect(implementation).toContain('Size alone is never policy_conflict')
+    expect(implementation).toContain('Size alone is never a policy violation')
     for (const code of ['type_contract', 'locale_contract', 'component_api', 'test_contract']) {
       expect(implementation).toContain(code + ' if')
       expect(implementation).toContain(JSON.stringify(code))
@@ -111,7 +111,8 @@ it.each(['claude-code', 'codex'])(
     expect(prompt).toContain('needsInfoReason to none unless needs_info')
     expect(prompt).toContain('The independent gate determines risk')
     expect(prompt).toMatch(/"needs_info": .*contradictory criteria/)
-    expect(prompt).toMatch(/"scopeReason": "none" .*"wrong_repository".*"policy_conflict"/)
+    expect(prompt).toMatch(/"scopeReason": "none" .*"wrong_repository".*"policy_fictional_data"/)
+    expect(prompt).not.toMatch(/"policy_conflict"|"policy_repository_rule"/)
     for (const requestedTarget of ['nau-lib-core', 'nau-lib-ui']) {
       const other = buildPrompt({ ...ticket, requestedTarget }, agent).split('</ticket>')[1]!
       expect(other).not.toContain('src/i18n/en.json')
