@@ -8,3 +8,29 @@ jobs:
   validate:
     name: NAU
     uses: pedromagalhaes/ai-delivery-sandbox/.github/workflows/controller-check.yml@ENGINE_REVISION
+  regression:
+    name: Lint, type-check, unit tests, build
+    needs: validate
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require successful controller validation
+        env:
+          RESULT: ${{ needs.validate.result }}
+        run: test "$RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: pedromagalhaes/ai-delivery-sandbox
+          ref: ENGINE_REVISION
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm type-check
+      - run: pnpm test

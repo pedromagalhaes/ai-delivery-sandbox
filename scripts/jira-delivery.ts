@@ -63,7 +63,9 @@ export function authorize(
   manual = false,
 ) {
   approvalMarker(ticket, change, approver, now)
-  const plan = targetPlan(target)
+  const plan = targetPlan(target, ticket.key)
+  if (plan.browser && (manual || agent !== 'codex'))
+    throw new Error('Restricted browser checks require Codex')
   if (manual) requireManualTicket(ticket)
   else if (ticket.title === manualQA.title) throw new Error('Manual QA requires explicit mode')
   const expected = manual

@@ -107,3 +107,41 @@ change to a regular test file can proceed as an R2 draft or higher risk.
 Even formatting differences trigger `unreviewed_expectation` (R3). Checks restore
 the browser baseline, then independently verify and restore only reviewed
 browser changes from the gated tree. Runner configuration stays pinned.
+
+## Controller-owned browser checks
+
+For Codex deliveries to a web layout, a controller can supply a reviewed
+Playwright test for a specific ticket. Commit the spec beside
+`policy/browser/checks.json` in the controller. Keep the directory absent
+when no such checks are configured. For example, a controller with the
+`APP` project and a `shop` target can use this manifest.
+
+```json
+[
+  {
+    "target": "shop",
+    "ticket": "APP-1",
+    "spec": "search.spec.ts",
+    "coverage": "Filtering and clearing the search on desktop and mobile."
+  }
+]
+```
+
+Each key must be unique and belong to the configured Jira project. The
+spec must be a regular, non-executable file in that same directory. Review
+its code and coverage with the controller change. Do not copy test code
+or filenames from ticket text. For React targets with delegated checks,
+the current build contract requires `run-p type-check "build-only {@}" --`
+and `vite build` for the build-only script.
+
+The engine reads the pinned controller revision. For a matching ticket,
+only the layout's application paths are writable. Both gates reject edits
+to tests, including previously reviewed changes. Manual and Claude deliveries
+for these tickets stop before reservation. Unmapped tickets retain the
+existing layout rules.
+
+After verifying the gated tree and restoring the baseline, the checks job
+adds the selected spec under `e2e/nau-search.spec.ts` in this example.
+An existing destination stops the job. The agent never receives the spec
+and the additional file stays out of the PR. Approval, spending limits,
+mandatory checks and human review still apply.

@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
+import { installBrowserCheck } from './browser-check.ts'
 import { reviewedEntry } from './gate.ts'
 import { targetPlan } from './targets.ts'
 
-const target = targetPlan(process.env.AGENT_TARGET ?? '')
+const target = targetPlan(process.env.AGENT_TARGET ?? '', process.env.JIRA_KEY)
+if (target.delegated && !process.env.JIRA_KEY) throw new Error('Missing ticket for browser checks')
 const tree = process.env.CHECKED_TREE ?? ''
 if (!/^[a-f0-9]{40}$/.test(tree)) throw new Error('Invalid gated tree')
 const git = (...args: string[]) =>
@@ -11,6 +13,8 @@ for (const [path, pair] of Object.entries(target.reviewedTests ?? {})) {
   if (!path.startsWith('e2e/')) continue
   const diff = git('diff', '--raw', '--no-abbrev', '--no-renames', 'HEAD', tree, '--', path)
   if (!diff) continue
+  if (target.browser) throw new Error('Protected test changed')
   if (diff !== reviewedEntry(pair) + '\t' + path + '\n') throw new Error('unreviewed_expectation')
   git('restore', '--source=' + tree, '--staged', '--worktree', '--', path)
 }
+if (target.browser) installBrowserCheck(process.cwd(), target.browser)

@@ -114,3 +114,29 @@ it('cleans up failed runs but leaves replacement approvals alone', async () => {
   await startDelivery(args, replaced)
   expect(replaced.mock.calls.flat()).not.toContain('delete')
 })
+
+it.each(['', 'NAU / ', 'Other / '])(
+  'binds controller receipts to the exact job prefix %s',
+  async (prefix) => {
+    const controller = await import('../controller.ts')
+    const config = (await import('node:fs')).readFileSync('nau.platform.yml', 'utf8')
+    const read = vi
+      .spyOn(controller, 'readController')
+      .mockReturnValue({ config, profiles: new Map(), browser: new Map() })
+    try {
+      const base = fixture()
+      const cmd = (...parts: string[]) => {
+        if (parts[0] === 'git' && parts.includes('status')) return ''
+        const result = base(...parts)
+        return result.replace('Check target baseline ', prefix + 'Check target baseline ')
+      }
+      const result = startDelivery(['--controller', ...args], cmd)
+      const error = await result.catch((reason: Error) => reason.message)
+      expect(error).toBe(prefix === 'NAU / ' ? undefined : 'Unverified baseline')
+      expect(read).toHaveBeenCalledWith(process.cwd(), sha, sha)
+      expect(base.mock.calls.flat().includes('jira-delivery.yml')).toBe(prefix === 'NAU / ')
+    } finally {
+      read.mockRestore()
+    }
+  },
+)

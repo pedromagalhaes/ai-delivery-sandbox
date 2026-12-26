@@ -1,3 +1,4 @@
+import { scopeInstruction } from './scope-guide.ts'
 import { manualQA } from './manual-qa.ts'
 import { deliveryEvent, deliveryEvents } from './delivery-events.ts'
 import { awaitBaseline } from './baseline.ts'
@@ -5,7 +6,7 @@ import { codexResult } from './codex-result.ts'
 import { clarificationDiagnostic } from './clarification.ts'
 import { analysisSchema } from './requirements.ts'
 import { agentProfile } from './agent-profiles.ts'
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import {
   authorize,
   blockDiagnostic,
@@ -96,7 +97,14 @@ if (mode === 'pin') {
       writeFileSync(temp + '/analysis.md', approval.analysis, { mode: 0o600, flag: 'wx' })
       writeFileSync(temp + '/analysis-schema.json', JSON.stringify(analysisSchema), { flag: 'wx' })
       writeFileSync(temp + '/prompt.md', approval.prompt, { mode: 0o600, flag: 'wx' })
-      writeFileSync(temp + '/agent-commands', plan.agentCommands.join('\n') + '\n', { flag: 'wx' })
+      const commands =
+        required('AGENT_PROFILE') === 'codex'
+          ? JSON.stringify({
+              commands: plan.agentCommands,
+              writableFiles: approval.plan.writableFiles ?? null,
+            })
+          : plan.agentCommands.join('\n') + '\n'
+      writeFileSync(temp + '/agent-commands', commands, { flag: 'wx' })
     }
   }
 } else if (mode === 'events') {
@@ -128,9 +136,19 @@ if (mode === 'pin') {
   }
   if (!('manualChange' in metadata) && metadata.decision === 'out_of_scope') {
     const scopePhase = implementationStarted ? 'implementation' : 'analysis'
-    Object.assign(metadata, { scopePhase })
+    const patch = lstatSync(temp + '/agent-output/changes.patch', { throwIfNoEntry: false })
+    const scopePatch = !patch?.isFile() ? 'unknown' : patch.size > 0 ? 'present' : 'empty'
+    const instruction = scopeInstruction(metadata.scopeReason)
+    Object.assign(metadata, { scopePhase, scopePatch, scopeInstruction: instruction })
     const message =
-      'Agent scope decision: ' + scopePhase + ' / ' + (metadata.scopeReason ?? 'unspecified')
+      'Agent scope decision: ' +
+      scopePhase +
+      ' / ' +
+      (metadata.scopeReason ?? 'unspecified') +
+      '. Patch: ' +
+      scopePatch +
+      '. Gate skipped. No patch uploaded. Reported instruction: ' +
+      instruction
     console.log(message)
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n')

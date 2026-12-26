@@ -53,6 +53,29 @@ it('allows project text edits and denies indirect paths, protected files and she
     expect(call('write', { path: 'src/demo.ts', content: 'demo' })).toBe('Written')
     expect(call('read', { path: 'src/demo.ts' })).toBe('demo')
     expect(call('list', { path: '.' })).toBe('src')
+    const allowed = ['src/demo.ts']
+    for (const name of ['write', 'replace_text']) {
+      expect(() =>
+        runTool(
+          root,
+          [],
+          name,
+          { path: 'e2e/example.spec.ts', content: 'x', before: 'x', after: 'y' },
+          allowed,
+        ),
+      ).toThrow('Protected')
+      expect(() =>
+        runTool(root, [], name, { path: 'src/demo.ts', content: 'x', before: 'x', after: 'y' }, []),
+      ).toThrow('Protected')
+    }
+    runTool(
+      root,
+      [],
+      'replace_text',
+      { path: 'src/demo.ts', before: 'demo', after: 'changed' },
+      allowed,
+    )
+    expect(call('read', { path: 'src/demo.ts' })).toBe('changed')
     symlinkSync(root, join(root, 'src', 'link'))
     for (const path of [
       'src/link/demo',
