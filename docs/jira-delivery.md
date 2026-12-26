@@ -289,14 +289,14 @@ Use only public demo content. The proposed change is defined in
 
 1. With the assisted profile and QA evidence enabled, create a Task targeting
    `nau-web` with request type `Content update`. Use the exact summary
-   **Explain how to restore all runs after an empty search** and the description
+   **Name the Clear filters button in empty run history results** and the description
    below. Leave the separate acceptance criteria field empty.
 
    ```text
    Update only the empty results message in Run history in English and European Portuguese.
 
    Acceptance criteria:
-   - EN · No runs match these filters. Clear the filters to see all runs. PT · Nenhuma execução corresponde a estes filtros. Limpa os filtros para ver todas as execuções.
+   - EN · No runs match these filters. Select “Clear filters” to see all runs. PT · Nenhuma execução corresponde a estes filtros. Seleciona «Limpar filtros» para ver todas as execuções.
    - Clearing the filters restores the results without changing the controls.
    ```
 
@@ -304,7 +304,7 @@ Use only public demo content. The proposed change is defined in
    from the initial status to the configured approval status. Run Jira intake
    in `transition` mode and check the target and transition ID.
 3. Set `JIRA_DELIVERY_APPROVAL` to
-   `<key>:<change_id>:nau-web:manual-qa:runs-empty-v1`. Dispatch Jira target
+   `<key>:<change_id>:nau-web:manual-qa:runs-empty-v2`. Dispatch Jira target
    delivery on the same main revision with `mode=deliver`, `agent=project`,
    `manual_qa=true`, the target, key, change ID and `public_demo=true`.
    Use the original approval window. Clear the approval variable after completion.
