@@ -37,7 +37,13 @@ on:
         type: string
     secrets:
       JIRA_APPROVER_ID:
-        required: false
+        required: true
+      JIRA_SYNC_ACCOUNT_ID:
+        required: true
+      JIRA_SYNC_EMAIL:
+        required: true
+      JIRA_SYNC_TOKEN:
+        required: true
 
 permissions:
   contents: read

@@ -14,6 +14,24 @@ import { it, expect } from 'vitest'
 import { callers, readController } from '../controller.ts'
 
 const sha = 'a'.repeat(40)
+it('passes the protected Jira credentials only to the sync job', () => {
+  const path = '.github/workflows/jira-sync.yml'
+  const workflow = readFileSync(path, 'utf8')
+  const names = ['JIRA_APPROVER_ID', 'JIRA_SYNC_ACCOUNT_ID', 'JIRA_SYNC_EMAIL', 'JIRA_SYNC_TOKEN']
+  expect(workflow).toContain('    environment: jira-sync\n')
+  for (const name of names) {
+    expect(workflow).toContain('      ' + name + ':\n        required: true\n')
+  }
+  const files = callers(sha)
+  const sync = files.find((file) => file.path === path)
+  expect(sync?.text.split('    secrets:\n')[1]?.trimEnd().split('\n')).toEqual(
+    names.map((name) => '      ' + name + ': ${{ secrets.' + name + ' }}'),
+  )
+  for (const file of files.filter((file) => file.path !== path)) {
+    expect(file.text).not.toContain('JIRA_SYNC_')
+  }
+})
+
 it('pins every entry point without inheriting secrets or caller code', () => {
   expect(() => callers('main')).toThrow('full engine commit')
   const files = callers(sha)
