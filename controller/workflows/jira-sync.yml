@@ -33,3 +33,6 @@ jobs:
       confirmation: ${{ inputs.confirmation }}
     secrets:
       JIRA_APPROVER_ID: ${{ secrets.JIRA_APPROVER_ID }}
+      JIRA_SYNC_ACCOUNT_ID: ${{ secrets.JIRA_SYNC_ACCOUNT_ID }}
+      JIRA_SYNC_EMAIL: ${{ secrets.JIRA_SYNC_EMAIL }}
+      JIRA_SYNC_TOKEN: ${{ secrets.JIRA_SYNC_TOKEN }}
