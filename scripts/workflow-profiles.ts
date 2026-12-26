@@ -1,6 +1,6 @@
 const events = ['started', 'pr_created', 'merged', 'deployed', 'blocked'] as const
 export type DeliveryEvent = (typeof events)[number]
-type Mode = 'advisory' | 'assisted' | 'automated'
+type Mode = 'advisory' | 'assisted' | 'qa-handoff' | 'automated'
 
 export interface WorkflowProfile {
   provider: 'jira'
@@ -9,7 +9,13 @@ export interface WorkflowProfile {
   transitions: Partial<Record<DeliveryEvent, string | null>>
   comments: Partial<Record<DeliveryEvent, boolean>>
   deployments: Map<string, string>
-  qa: { enabled: boolean; generateTestPlan: boolean; includeEvidence: boolean; language: string }
+  qa: {
+    enabled: boolean
+    generateTestPlan: boolean
+    includeEvidence: boolean
+    language: string
+    readyStatusId?: string
+  }
 }
 
 const status = /^(?!null$|true$|false$)[\p{L}\p{N}][\p{L}\p{N} ._()/-]{0,99}$/iu
@@ -44,7 +50,7 @@ export function parseWorkflow(
   }
   take('workflow.provider', /^jira$/)
   take('workflow.approval.humanRequired', /^true$/)
-  result.profile = take('workflow.profile', /^(advisory|assisted|automated)$/) as Mode
+  result.profile = take('workflow.profile', /^(advisory|assisted|qa-handoff|automated)$/) as Mode
   const flag = (key: string) => take(key, /^(true|false)$/) === 'true'
   for (const event of events) {
     const key = 'workflow.transitions.' + event
@@ -71,6 +77,24 @@ export function parseWorkflow(
     if (entries.has('workflow.qa.language'))
       result.qa.language = take('workflow.qa.language', /^[a-z]{2,3}(-[A-Z]{2})?$/)
   }
+  if (result.profile === 'qa-handoff') {
+    const id = take('workflow.qa.readyStatusId', /^[1-9]\d{0,19}$/)
+    if (
+      !result.approval.fromId ||
+      !result.approval.toId ||
+      id === result.approval.fromId ||
+      id === result.approval.toId ||
+      !result.transitions.deployed ||
+      normal(result.transitions.deployed) === normal(from) ||
+      !result.comments.deployed ||
+      !result.qa.enabled ||
+      !result.qa.generateTestPlan ||
+      !result.qa.includeEvidence ||
+      !result.deployments.size
+    )
+      throw new Error('Invalid QA handoff')
+    result.qa.readyStatusId = id
+  }
   return result
 }
 
@@ -79,7 +103,11 @@ export function eventPlan(workflow: WorkflowProfile, event: DeliveryEvent) {
   return {
     event,
     mappedStatus,
-    transition: workflow.profile === 'automated' ? mappedStatus : null,
+    transition:
+      workflow.profile === 'automated' ||
+      (workflow.profile === 'qa-handoff' && event === 'deployed')
+        ? mappedStatus
+        : null,
     comment: workflow.profile !== 'advisory' && workflow.comments[event] === true,
     qa: event === 'deployed' && workflow.qa.enabled ? workflow.qa : null,
   }

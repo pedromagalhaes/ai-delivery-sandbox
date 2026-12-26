@@ -73,6 +73,7 @@ workflow, including transition permissions. The preview cannot check them.
 | --- | --- | --- |
 | advisory | None | None |
 | assisted | Explicitly enabled events | None |
+| qa-handoff | Explicitly enabled events | Verified deployment after checklist readback only |
 | automated | Explicitly enabled events | Mapped events only |
 
 For example, a team that uses a single development status and no QA handoff
@@ -205,9 +206,27 @@ is eligible. Configure a direct transition from the current status in Jira.
 No intermediate transition is synthesized. The last four history entries,
 up to 100 visible comments and 30 criteria are supported.
 
+### Restricted QA handoff
+
+To opt in, set `workflow.profile` to `qa-handoff`, pin both approval IDs
+and set `workflow.qa.readyStatusId` to the numeric ID of the intermediate
+status named by `workflow.transitions.deployed`. Enable deployment comments,
+QA, test plans and evidence. Keep the environment approval in place.
+Restrict all other transitions in every shared Jira workflow to the existing
+human roles before granting transition access to the dedicated writer.
+Recheck those rules when adding transitions or work types.
+
+For this profile the protected preview checks the writer and requires exactly
+one available, direct, screenless transition from the approved status.
+Use the confirmation returned by preview, ending in `:qa-<readyStatusId>`.
+The same protected apply posts the checklist if missing, checks the deployment,
+history and exact bot comment, moves the issue and verifies its status.
+A failed move may leave a valid checklist. Inspect the issue before another
+preview. An existing matching checklist is reused. QA remains pending.
+
 A per-ticket concurrency group serializes dispatches. A bot-authored event
 marker suppresses duplicate comments. The controller checks GitHub and the
-issue again before sending a single request combining status and comment
+issue again before writing. The automated profile combines status and comment
 where applicable. There is no automatic retry. Jira and GitHub cannot be
 locked together. If a timeout or concurrent edit occurs, inspect the issue
 and deployment before another dispatch. Keep bot comments visible and

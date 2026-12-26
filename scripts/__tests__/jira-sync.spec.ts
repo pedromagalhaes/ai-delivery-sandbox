@@ -92,13 +92,18 @@ afterEach(() => {
 
 function setup() {
   platform.workflow.profile = 'automated'
-  const history = [approved]
+  const history: (typeof approved & {
+    items: ((typeof approved.items)[number] & { from?: string; to?: string })[]
+  })[] = [approved]
   const fixture = {
     history,
     issue: structuredClone(ticket),
     claim: { runId: '123' },
     writer: 'sync',
-    transitions: [transition],
+    transitions: [transition] as (typeof transition & {
+      hasScreen?: boolean
+      to: typeof transition.to & { id?: string }
+    })[],
     comments: [] as unknown[],
     change: false,
     failed: false,
@@ -106,6 +111,8 @@ function setup() {
     stop: false,
     postStatus: 204,
     reflectPost: false,
+    reflectTransition: false,
+    editAfterPost: false,
     manualHead: sha,
     tree: sha,
   }
@@ -149,6 +156,24 @@ function setup() {
     if (u.host !== 'api.atlassian.com') throw Error('unexpected destination')
     if (options.method === 'POST') {
       writes.push({ url: u.pathname, data: String(options.body) })
+      if (u.pathname.endsWith('/transitions') && fixture.reflectTransition) {
+        Object.assign(fixture.issue.fields.status, { name: 'Ready for QA', id: '10007' })
+        fixture.history.push({
+          id: '58',
+          author: { accountId: 'sync' },
+          items: [
+            {
+              fieldId: 'status',
+              fromString: 'Ready for AI',
+              toString: 'Ready for QA',
+              from: '10006',
+              to: '10007',
+            },
+          ],
+        })
+        return new Response(null, { status: 204 })
+      }
+      if (fixture.editAfterPost) fixture.issue.fields.description += ' edited'
       if (fixture.reflectPost)
         fixture.comments.push({
           body: JSON.parse(String(options.body)).body,
@@ -637,4 +662,92 @@ it('reports missing readback without retrying a manual QA post', async () => {
     category: 'comment_mismatch',
   })
   expect(writes).toHaveLength(1)
+})
+
+const handoffOptions = { ...manualOptions, confirmation: manualOptions.confirmation + ':qa-10007' }
+function setupHandoff() {
+  const state = renewedManual()
+  platform.workflow.profile = 'qa-handoff'
+  platform.workflow.qa.readyStatusId = '10007'
+  state.fixture.transitions = [
+    { ...transition, hasScreen: false, to: { ...transition.to, id: '10007' } },
+  ]
+  state.fixture.reflectTransition = true
+  return state
+}
+it('reads back the checklist before a status-only move and does not repeat either write', async () => {
+  const { writes, fetchMock } = setupHandoff()
+  expect(await syncJira({ ...handoffOptions, apply: false })).toMatchObject({
+    transition: 'Ready for QA',
+    confirmation: handoffOptions.confirmation,
+    applied: false,
+  })
+  expect(writes).toHaveLength(0)
+  expect((await syncJira(handoffOptions)).applied).toBe(true)
+  expect((await syncJira(handoffOptions)).applied).toBe(false)
+  expect(writes).toHaveLength(2)
+  expect(JSON.parse(writes[1]!.data)).toEqual({ transition: { id: '22' } })
+  const paths = fetchMock.mock.calls.map(
+    ([url, opt]) => (opt?.method ?? 'GET') + ' ' + new URL(String(url)).pathname.split('/').pop(),
+  )
+  expect(
+    paths.slice(paths.indexOf('POST comment') + 1, paths.indexOf('POST transitions')),
+  ).toContain('GET comment')
+})
+it('can hand off an existing verified checklist without posting again', async () => {
+  const { writes } = setupHandoff()
+  platform.workflow.profile = 'assisted'
+  await syncJira(manualOptions)
+  platform.workflow.profile = 'qa-handoff'
+  await syncJira(handoffOptions)
+  expect(writes.map((w) => w.url.split('/').pop())).toEqual(['comment', 'transitions'])
+})
+it.each([
+  ['permissions', 'transitions_read'],
+  ['global', 'transitions_read'],
+  ['target', 'transitions_read'],
+  ['missing', 'comment_verify'],
+  ['changed', 'issue_recheck'],
+  ['confirmation', 'trigger'],
+  ['deploy', 'evidence'],
+  ['duplicate', 'comment_verify'],
+  ['edited', 'comment_verify'],
+  ['readback', 'transition_verify'],
+])('blocks unsafe QA handoff %s', async (kind, stage) => {
+  const { fixture, writes } = setupHandoff()
+  if (kind === 'permissions')
+    fixture.transitions.push({ ...transition, to: { ...transition.to, name: 'Done' } })
+  if (kind === 'global') fixture.transitions[0]!.isGlobal = true
+  if (kind === 'target') Object.assign(fixture.transitions[0]!.to, { id: '10006' })
+  if (kind === 'missing') fixture.reflectPost = false
+  if (kind === 'changed') fixture.editAfterPost = true
+  if (kind === 'deploy') fixture.failed = true
+  if (kind === 'readback') {
+    fixture.reflectTransition = false
+    fixture.postStatus = 204
+    fixture.comments.push({
+      body: {
+        content: (await syncJira({ ...handoffOptions, apply: false })).lines.map((text) => ({
+          type: 'paragraph',
+          content: [{ type: 'text', text }],
+        })),
+      },
+      author: { accountId: 'sync' },
+    })
+  }
+  if (kind === 'duplicate' || kind === 'edited') {
+    platform.workflow.profile = 'assisted'
+    await syncJira(manualOptions)
+    platform.workflow.profile = 'qa-handoff'
+    if (kind === 'duplicate') fixture.comments.push(fixture.comments[0])
+    else (fixture.comments[0] as { body: { content: unknown[] } }).body.content.pop()
+  }
+  await expect(
+    syncJira(kind === 'confirmation' ? manualOptions : handoffOptions),
+  ).rejects.toMatchObject({
+    stage,
+  })
+  expect(writes.filter((w) => w.url.endsWith('/transitions'))).toHaveLength(
+    kind === 'readback' ? 1 : 0,
+  )
 })

@@ -22,6 +22,23 @@ type Change = {
   items: { fieldId: string; from?: string; to?: string; fromString: string; toString: string }[]
 }
 
+async function readHistory(request: ReturnType<typeof jiraRequest>): Promise<Change[]> {
+  const first = await request('history', '/changelog?maxResults=1')
+  const total = first.total
+  if (!Number.isSafeInteger(total) || total < 1)
+    throw new SyncFailure('history', 'invalid_response', 'Missing history', 200)
+  const offset = Math.max(0, total - 4)
+  const page = await request('history', '/changelog?maxResults=4&startAt=' + offset)
+  if (
+    page.total !== total ||
+    page.startAt !== offset ||
+    !Array.isArray(page.values) ||
+    page.values.length !== total - offset
+  )
+    throw new SyncFailure('history', 'invalid_response', 'Incomplete history', 200)
+  return page.values
+}
+
 function manualRenewal(history: Change[], original: string, approver: string) {
   const { fromId, toId } = platform.workflow.approval
   const cycle = history.slice(-3)
@@ -218,7 +235,7 @@ export async function checkJiraAccount(options: AccountOptions, post: boolean) {
   const request = jiraRequest(options)
   if ((await request('identity', '/myself')).accountId !== bot)
     throw new SyncFailure('identity', 'identity_mismatch', 'Unexpected Jira writer', 200)
-  const demo = async (stage: 'issue_read' | 'issue_recheck') => {
+  const demo = async (stage: 'issue_read' | 'issue_recheck' | 'transition_verify') => {
     const issue = await request(stage, '?fields=project,status,summary,creator,updated')
     if (
       issue.key !== key ||
@@ -276,13 +293,24 @@ export async function syncJira(options: Options) {
     throw new SyncFailure('configuration', 'configuration', 'Separate identity required')
   const evidence = await observeDelivery(run, manual)
   const plan = evidence.events.at(-1)!
+  const handoff = platform.workflow.profile === 'qa-handoff' && plan.event === 'deployed'
+  const readyId = plan.qa?.readyStatusId
+  if (
+    handoff &&
+    (!readyId ||
+      !plan.transition ||
+      !plan.comment ||
+      !plan.qa?.generateTestPlan ||
+      !plan.qa.includeEvidence ||
+      !evidence.branchChange)
+  )
+    throw new SyncFailure('qa_plan', 'configuration', 'Incomplete QA handoff')
   if (
     manual &&
     (plan.event !== 'deployed' ||
       !plan.qa ||
       !plan.comment ||
-      plan.transition !== null ||
-      platform.workflow.profile !== 'assisted')
+      (!handoff && (plan.transition !== null || platform.workflow.profile !== 'assisted')))
   )
     throw new SyncFailure(
       'evidence',
@@ -291,10 +319,11 @@ export async function syncJira(options: Options) {
     )
   if (evidence.ticket !== key || (plan.event === 'pr_created' && !evidence.open))
     throw new SyncFailure('evidence', 'evidence_mismatch', 'Delivery mismatch')
-  if (apply && (platform.workflow.profile === 'advisory' || confirmation !== key + ':' + plan.id))
+  const expected = key + ':' + plan.id + (handoff ? ':qa-' + readyId : '')
+  if (apply && (platform.workflow.profile === 'advisory' || confirmation !== expected))
     throw new SyncFailure('trigger', 'not_authorised', 'Sync not authorised')
   const request = jiraRequest(options)
-  const readTicket = async (stage: 'issue_read' | 'issue_recheck') => {
+  const readTicket = async (stage: 'issue_read' | 'issue_recheck' | 'transition_verify') => {
     const issue = await request(stage, '?' + issueQuery())
     try {
       return parseJiraIssue(issue, key, false)
@@ -312,29 +341,50 @@ export async function syncJira(options: Options) {
   }
   if (ticket.targetRepository !== evidence.target)
     throw new SyncFailure('issue_read', 'issue_mismatch', 'Target mismatch', 200)
-  const first = await request('history', '/changelog?maxResults=1')
-  const total = first.total
-  if (!Number.isSafeInteger(total) || total < 1)
-    throw new SyncFailure('history', 'invalid_response', 'Missing history', 200)
-  const offset = Math.max(0, total - 4)
-  const page = await request('history', '/changelog?maxResults=4&startAt=' + offset)
+  const history = await readHistory(request)
+  const ready = handoff && ticket.statusId === readyId
+  const last = history.at(-1)
   if (
-    page.total !== total ||
-    page.startAt !== offset ||
-    !Array.isArray(page.values) ||
-    page.values.length !== total - offset
+    handoff &&
+    (ready
+      ? ticket.status !== plan.transition ||
+        last?.author.accountId !== bot ||
+        last.items.length !== 1 ||
+        last.items[0]?.fieldId !== 'status' ||
+        last.items[0].from !== platform.workflow.approval.toId ||
+        last.items[0].to !== readyId
+      : ticket.statusId !== platform.workflow.approval.toId)
   )
-    throw new SyncFailure('history', 'invalid_response', 'Incomplete history', 200)
-  let change = approval(page.values, ticket.status, ticket.statusId, options, evidence)
+    throw new SyncFailure('approval', 'status_mismatch', 'Unexpected handoff status')
+  const revisions = ready ? history.slice(0, -1) : history
+  if (
+    handoff &&
+    (revisions.at(-1)?.items.length !== 1 || revisions.at(-1)?.author.accountId !== approver)
+  )
+    throw new SyncFailure('approval', 'approval_mismatch', 'Invalid original status change')
+  let change = approval(
+    revisions,
+    ticket.status,
+    ready ? platform.workflow.approval.toId : ticket.statusId,
+    options,
+    evidence,
+  )
   if (evidence.branchChange !== null && change !== evidence.branchChange) {
-    if (!manual || !manualRenewal(page.values, evidence.branchChange, approver))
+    if (!manual || !manualRenewal(revisions, evidence.branchChange, approver))
       throw new SyncFailure('approval', 'approval_mismatch', 'Approval mismatch')
     change = evidence.branchChange
   }
   await verifyClaim(run, key, change)
   const lines = instructions(evidence, ticket.acceptanceCriteria, ticket.description, manual)
-  const result = { event: plan.id, transition: plan.transition, comment: plan.comment, lines }
-  if (!apply || (!plan.transition && !plan.comment)) return { ...result, applied: false }
+  const result = {
+    event: plan.id,
+    transition: plan.transition,
+    comment: plan.comment,
+    lines,
+    ...(handoff ? { confirmation: expected } : {}),
+  }
+  if ((!apply && !handoff) || (!plan.transition && !plan.comment))
+    return { ...result, applied: false }
   if ((await request('identity', '/myself')).accountId !== bot)
     throw new SyncFailure('identity', 'identity_mismatch', 'Unexpected Jira writer', 200)
   if (
@@ -344,7 +394,7 @@ export async function syncJira(options: Options) {
   )
     throw new SyncFailure('evidence', 'evidence_mismatch', 'Pending deployment')
   const body: { transition?: { id: string }; update?: unknown } = {}
-  if (plan.transition && plan.transition !== ticket.status) {
+  const resolveTransition = async () => {
     const { transitions } = await request('transitions_read', '/transitions')
     if (!Array.isArray(transitions) || transitions.some((t) => typeof t?.to?.name !== 'string'))
       throw new SyncFailure('transitions_read', 'invalid_response', 'Invalid transitions', 200)
@@ -360,6 +410,12 @@ export async function syncJira(options: Options) {
         (typeof match.to.id !== 'string' ||
           !/^[1-9]\d{0,19}$/.test(match.to.id) ||
           match.to.id === platform.workflow.approval.toId)) ||
+      (handoff &&
+        (transitions.length !== 1 ||
+          match.to.id !== readyId ||
+          match.isAvailable !== true ||
+          match.to.statusCategory?.key !== 'indeterminate' ||
+          match.hasScreen !== false)) ||
       match.isGlobal !== false ||
       match.isAvailable === false ||
       !['new', 'indeterminate'].includes(match.to.statusCategory?.key)
@@ -370,8 +426,10 @@ export async function syncJira(options: Options) {
         'Unsafe or ambiguous transition',
         200,
       )
-    body.transition = { id: match.id }
+    return { id: match.id as string }
   }
+  if (plan.transition && (handoff ? !ready : plan.transition !== ticket.status))
+    body.transition = await resolveTransition()
   const comment = {
     body: {
       type: 'doc',
@@ -379,6 +437,7 @@ export async function syncJira(options: Options) {
       content: lines.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
     },
   }
+  let existing = false
   if (plan.comment) {
     const list = await request('comments_read', '/comment?maxResults=100')
     if (
@@ -391,13 +450,11 @@ export async function syncJira(options: Options) {
       )
     )
       throw new SyncFailure('comments_read', 'invalid_response', 'Incomplete comments', 200)
-    if (
-      list.comments.some(
-        (c: { author: { accountId: string }; body: typeof comment.body }) =>
-          c?.author?.accountId === bot && c.body?.content?.[0]?.content?.[0]?.text === lines[0],
-      )
+    existing = list.comments.some(
+      (c: { author: { accountId: string }; body: typeof comment.body }) =>
+        c.author.accountId === bot && c.body.content[0]?.content?.[0]?.text === lines[0],
     )
-      return { ...result, applied: false }
+    if (existing && !handoff) return { ...result, applied: false }
     body.update = { comment: [{ add: comment }] }
   }
   if (!body.transition && !plan.comment) return { ...result, applied: false }
@@ -406,37 +463,63 @@ export async function syncJira(options: Options) {
     JSON.stringify(await readTicket('issue_recheck')) !== JSON.stringify(ticket)
   )
     throw new SyncFailure('issue_recheck', 'revision_changed', 'Delivery changed')
-  if (body.transition) await request('transition_post', '/transitions', body)
+  const verifyComment = async () => {
+    const page = await request('comment_verify', '/comment?maxResults=100')
+    if (page.startAt !== 0 || !Array.isArray(page.comments) || page.total !== page.comments.length)
+      throw new SyncFailure('comment_verify', 'invalid_response', 'Incomplete comments', 200)
+    const posted = page.comments.filter(
+      (c: { author?: { accountId?: string }; body?: typeof comment.body }) =>
+        c?.author?.accountId === bot && c.body?.content?.[0]?.content?.[0]?.text === lines[0],
+    )
+    const content = posted[0]?.body?.content
+    if (
+      posted.length !== 1 ||
+      !Array.isArray(content) ||
+      content.length !== lines.length ||
+      !lines.every(
+        (line, i) =>
+          content[i]?.type === 'paragraph' &&
+          content[i]?.content?.length === 1 &&
+          content[i].content[0].type === 'text' &&
+          content[i].content[0].text === line,
+      )
+    )
+      throw new SyncFailure('comment_verify', 'comment_mismatch', 'QA comment not verified', 200)
+  }
+  if (handoff) {
+    if ((existing && !apply) || ready) await verifyComment()
+    if (ready || !apply) return { ...result, applied: false }
+    if (!existing) {
+      await request('comment_post', '/comment', comment)
+    }
+    const transition = await resolveTransition()
+    if (transition.id !== body.transition?.id)
+      throw new SyncFailure('transitions_read', 'unsafe_transition', 'Transition changed')
+    if (
+      JSON.stringify(await observeDelivery(run, manual)) !== JSON.stringify(evidence) ||
+      JSON.stringify(await readHistory(request)) !== JSON.stringify(history)
+    )
+      throw new SyncFailure('issue_recheck', 'revision_changed', 'Delivery changed')
+    await verifyComment()
+    const current = await readTicket('issue_recheck')
+    if (
+      JSON.stringify(current) !==
+      JSON.stringify({ ...ticket, updated: existing ? ticket.updated : current.updated })
+    )
+      throw new SyncFailure('issue_recheck', 'revision_changed', 'Ticket changed')
+    await request('transition_post', '/transitions', { transition })
+    const after = await readTicket('transition_verify')
+    if (after.statusId !== readyId || after.status !== plan.transition)
+      throw new SyncFailure(
+        'transition_verify',
+        'status_mismatch',
+        'QA transition not verified',
+        200,
+      )
+  } else if (body.transition) await request('transition_post', '/transitions', body)
   else {
     await request('comment_post', '/comment', comment)
-    if (manual) {
-      const page = await request('comment_verify', '/comment?maxResults=100')
-      if (
-        page.startAt !== 0 ||
-        !Array.isArray(page.comments) ||
-        page.total !== page.comments.length
-      )
-        throw new SyncFailure('comment_verify', 'invalid_response', 'Incomplete comments', 200)
-      const posted = page.comments.filter(
-        (c: { author?: { accountId?: string }; body?: typeof comment.body }) =>
-          c?.author?.accountId === bot && c.body?.content?.[0]?.content?.[0]?.text === lines[0],
-      )
-      const content = posted[0]?.body?.content
-      if (
-        posted.length !== 1 ||
-        !Array.isArray(content) ||
-        content.length !== lines.length ||
-        !lines.every(
-          (line, i) => content[i]?.content?.length === 1 && content[i].content[0].text === line,
-        )
-      )
-        throw new SyncFailure(
-          'comment_verify',
-          'comment_mismatch',
-          'Manual QA comment not verified',
-          200,
-        )
-    }
+    if (manual) await verifyComment()
   }
   return { ...result, applied: true }
 }

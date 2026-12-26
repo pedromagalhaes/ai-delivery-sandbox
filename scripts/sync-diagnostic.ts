@@ -14,6 +14,7 @@ const stages = [
   'comment_verify',
   'transitions_read',
   'transition_post',
+  'transition_verify',
 ] as const
 export type SyncStage = (typeof stages)[number]
 const categories = [
