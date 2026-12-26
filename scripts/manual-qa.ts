@@ -35,7 +35,7 @@ export const manualQA = {
 export function requireManualTicket(ticket: JiraIssue) {
   const workflow = platform.workflow
   if (
-    workflow.profile !== 'assisted' ||
+    !['assisted', 'qa-handoff'].includes(workflow.profile) ||
     !workflow.qa.enabled ||
     !workflow.qa.generateTestPlan ||
     !workflow.qa.includeEvidence ||

@@ -120,3 +120,19 @@ it('requires distinct canonical Jira status IDs as a pair when configured', () =
     )
   }
 })
+
+it('requires distinct pinned statuses and a full checklist for QA-only transitions', () => {
+  const config = source
+    .replace('advisory', 'qa-handoff')
+    .replace('    from: To Do', '    from: To Do\n    fromId: 10\n    toId: 20')
+    .replace('    language: en', '    language: en\n    readyStatusId: 30')
+  expect(
+    previewWorkflow(parsePlatform(config).workflow)
+      .events.filter((e) => e.transition)
+      .map((e) => e.event),
+  ).toEqual(['deployed'])
+  for (const invalid of ['readyStatusId: 20', 'readyStatusId: 10', 'readyStatusId: 0', ''])
+    expect(() => parsePlatform(config.replace('readyStatusId: 30', invalid))).toThrow(/Invalid/)
+  for (const key of ['includeEvidence', 'generateTestPlan', 'deployed'])
+    expect(() => parsePlatform(config.replace(key + ': true', key + ': false'))).toThrow(/Invalid/)
+})

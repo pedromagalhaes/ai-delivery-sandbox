@@ -287,7 +287,7 @@ requirements inference and the agent runner. GitHub Actions still runs.
 Use only public demo content. The proposed change is defined in
 [manual-qa.ts](../scripts/manual-qa.ts). Jira cannot supply a patch or path.
 
-1. With the assisted profile and QA evidence enabled, create a Task targeting
+1. With the assisted or qa-handoff profile and QA evidence enabled, create a Task targeting
    `nau-web` with request type `Content update`. Use the exact summary
    **Name the Clear filters button in empty run history results** and the description
    below. Leave the separate acceptance criteria field empty.
@@ -317,8 +317,9 @@ Use only public demo content. The proposed change is defined in
 5. Follow the [protected sync procedure](platform.md#jira-sync) with
    `delivery_run=manual-qa/<numeric-run-id>`. Preview first. Verify the two
    messages and evidence, then apply with `<key>:<numeric-run-id>-1:deployed`.
-   Both dispatches require environment approval. The bot can only post the
-   checklist. QA must execute it. A failed readback requires manual inspection
+   For `qa-handoff`, append the exact `:qa-<readyStatusId>` suffix from preview.
+   Both dispatches require environment approval. Only `qa-handoff` moves the
+   ticket after checking the published checklist. QA must execute it. A failed readback requires manual inspection
    before another attempt.
 
 For a deployed manual checklist only, the original approval still identifies
