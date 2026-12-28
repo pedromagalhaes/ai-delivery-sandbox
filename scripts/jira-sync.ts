@@ -97,26 +97,93 @@ function approval(
   throw new SyncFailure('approval', 'approval_mismatch', 'Unverified Jira revision')
 }
 
-function scenario(input: string, pt: boolean) {
-  if (/filter|filtr/i.test(input))
-    return pt
-      ? 'Aplica filtros com e sem resultados e depois limpa-os.'
-      : 'Apply filters with and without matches, then clear them.'
+function scenario(text: string, pt: boolean) {
+  const input = text.split(/[.!?]\s+(?:existing tests|os testes existentes)\b/iu, 1)[0]!
+  const checks: string[] = []
+  const filters = /filter|filtr/i.test(input)
+  const empty =
+    /runs\.empty|empty (?:state|results)|no (?:runs|results|matches)|sem resultados|nenhuma execução|estado vazio/iu.test(
+      input,
+    )
+  const english = /\b(?:english|inglês|en\.json|en-us|en-gb)\b/iu.test(input)
+  const portuguese = /\b(?:portuguese|português|pt\.json|pt-pt)\b/iu.test(input)
+  const localized =
+    english || portuguese || /translation|traduç|language|idioma|locale/i.test(input)
+  const preserve = /unchanged|as before|inalterad|sem alterar|como antes/i.test(input)
+
+  if (localized) {
+    if (english && !portuguese) checks.push(pt ? 'Seleciona inglês.' : 'Select English.')
+    else if (portuguese && !english) checks.push(pt ? 'Seleciona português.' : 'Select Portuguese.')
+    else checks.push(pt ? 'Repete em cada idioma.' : 'Repeat in each language.')
+  }
   if (/keyboard|teclado|focus|foco/i.test(input))
-    return pt
-      ? 'Usa apenas Tab, Shift+Tab e Enter. Verifica a ordem e a visibilidade do foco.'
-      : 'Use only Tab, Shift+Tab and Enter. Check focus order and visibility.'
+    checks.push(
+      pt
+        ? 'Usa apenas Tab, Shift+Tab e Enter. Verifica a ordem e a visibilidade do foco.'
+        : 'Use only Tab, Shift+Tab and Enter. Check focus order and visibility.',
+    )
   if (/mobile|telemóvel|responsive|responsivo/i.test(input))
+    checks.push(
+      pt
+        ? 'Repete a tarefa num ecrã estreito e num ecrã largo. Verifica cortes e sobreposições.'
+        : 'Repeat on narrow and wide screens. Check clipping and overlap.',
+    )
+  if (empty && (filters || /runs\.empty/i.test(input)))
+    checks.push(
+      pt
+        ? 'Combina filtros até não haver resultados. Compara a mensagem completa e a pontuação com o texto pedido.'
+        : 'Combine filters until no results remain. Compare the full message and punctuation with the requested text.',
+    )
+  else if (filters && preserve)
+    checks.push(
+      pt
+        ? 'Compara os controlos e a disposição com a versão anterior. Filtra a lista e limpa os filtros. Confirma que a lista inicial volta a aparecer.'
+        : 'Compare the controls and layout with the previous version. Filter the list, then clear the filters. Verify the original list returns.',
+    )
+  else if (filters && /clear|reset|limpar?|repor/i.test(input))
+    checks.push(
+      pt
+        ? 'Aplica filtros e limpa-os. Confirma que as seleções iniciais e todos os resultados são repostos.'
+        : 'Apply filters, then clear them. Verify the default selections and all results return.',
+    )
+  else if (filters)
+    checks.push(
+      pt
+        ? 'Aplica filtros com e sem resultados e confirma que só aparecem os itens correspondentes.'
+        : 'Apply filters with and without matches. Verify that only matching items appear.',
+    )
+  else if (empty)
+    checks.push(
+      pt
+        ? 'Reproduz o estado vazio e confirma a mensagem apresentada.'
+        : 'Reproduce the empty state and check the displayed message.',
+    )
+  if (localized && !empty)
+    checks.push(
+      pt
+        ? 'Compara o texto apresentado com a tradução pedida.'
+        : 'Compare the displayed text with the requested translation.',
+    )
+  if (!checks.length)
     return pt
-      ? 'Repete a tarefa num ecrã estreito e num ecrã largo. Verifica cortes e sobreposições.'
-      : 'Repeat on narrow and wide screens. Check clipping and overlap.'
-  if (/translation|traduç|language|idioma|locale/i.test(input))
-    return pt
-      ? 'Alterna entre idiomas e confirma o texto em cada um.'
-      : 'Switch languages and check the wording in each locale.'
-  return pt
-    ? 'Reproduz as condições indicadas no pedido.'
-    : 'Reproduce the conditions described in the request.'
+      ? 'Reproduz as condições indicadas e compara o resultado observado com o esperado.'
+      : 'Reproduce the stated conditions and compare the observed and expected results.'
+  return checks.join(' ')
+}
+
+function criterionChecks(criteria: string[], pt: boolean) {
+  const groups = new Map<string, number[]>()
+  criteria.forEach((text, index) => {
+    const check = scenario(text, pt)
+    const numbers = groups.get(check) ?? []
+    numbers.push(index + 1)
+    groups.set(check, numbers)
+  })
+  return Array.from(groups, ([check, numbers]) => {
+    const single = pt ? 'Critério' : 'Criterion'
+    const plural = pt ? 'Critérios' : 'Criteria'
+    return (numbers.length === 1 ? single : plural) + ' ' + numbers.join(', ') + ' · ' + check
+  })
 }
 
 function instructions(
@@ -169,12 +236,8 @@ function instructions(
             ? 'Critério 2 · Limpa os filtros e confirma que a lista volta a aparecer.'
             : 'Criterion 2 · Clear filters and verify the list returns.',
         )
-      } else
-        criteria.forEach((text, index) => {
-          const label = pt ? 'Critério' : 'Criterion'
-          lines.push(label + ' ' + (index + 1) + ' · ' + scenario(text, pt))
-        })
-      if (!count) lines.push(scenario(description, pt))
+      } else if (count) lines.push(...criterionChecks(criteria, pt))
+      else lines.push(scenario(description, pt))
       lines.push(
         pt
           ? 'Compara cada resultado com o respetivo critério ou, na sua ausência, com a descrição. Regista se passou ou falhou. Pede esclarecimento se houver dúvidas.'
