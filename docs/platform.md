@@ -193,9 +193,13 @@ In Progress transition, starts a delivery, approves work or marks QA complete.
    Preview is a plan, not a check of Jira write permissions.
 5. For QA, dispatch again after the verified deployment. The checklist
    references numbered criteria in Jira, or the description when criteria
-   are absent. English and Portuguese templates suggest checks for filters,
-   keyboard navigation, layout and translations. They never quote the
-   ticket. QA supplies the actual outcomes and assesses acceptance.
+   are absent. English and Portuguese templates combine locale,
+   keyboard and layout checks with the expected UI state. For example,
+   an empty list in English, an empty list in Portuguese and unchanged
+   filter behaviour get separate checks. Identical checks share one line
+   listing all relevant criterion numbers. Assess each criterion separately
+   against the original ticket, including those with a generic check.
+   Templates never quote ticket content or call a model. QA records the outcomes.
 
 The controller verifies the original human status change against the
 single-use reservation and PR branch. It accepts only subsequent mapped

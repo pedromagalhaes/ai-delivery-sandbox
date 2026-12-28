@@ -215,6 +215,64 @@ it('previews without writes and keeps ticket text out of evidence', async () => 
   await expect(syncJira(opts)).rejects.toThrow('not authorised')
   expect(writes).toEqual([])
 })
+it('separates translated empty results from the filter regression check without quoting ticket data', async () => {
+  const { fixture, writes } = setup()
+  platform.workflow.profile = 'assisted'
+  fixture.issue.fields.description = [
+    'Acceptance criteria:',
+    '- In src/i18n/en.json set runs.empty to: PRIVATE. Try changing one filter or select Clear filters.',
+    '- In src/i18n/pt.json use: Nenhuma execução corresponde a estes filtros. Experimenta alterar um filtro. Para ver todas as execuções, seleciona «Limpar filtros». PRIVATE',
+    '- Keep the button, layout and filtering unchanged. PRIVATE https://example.invalid',
+  ].join('\n')
+  const preview = await syncJira({ ...opts, apply: false })
+  expect(writes).toHaveLength(0)
+  const checks = preview.lines.filter((line) => line.startsWith('Criterion'))
+  expect(checks).toHaveLength(3)
+  expect(checks[0]).toMatch(/^Criterion 1 · Select English.*no results.*punctuation/)
+  expect(checks[1]).toMatch(/^Criterion 2 · Select Portuguese.*no results.*punctuation/)
+  expect(checks[2]).toMatch(/^Criterion 3 · Compare the controls and layout.*original list returns/)
+  expect(JSON.stringify(preview)).not.toMatch(/PRIVATE|example.invalid|src\/i18n/)
+  fixture.postStatus = 201
+  await syncJira(opts)
+  const paragraphs = JSON.parse(writes[0]!.data).body.content
+  expect(paragraphs.map((p: { content: { text: string }[] }) => p.content[0]!.text)).toEqual(
+    preview.lines,
+  )
+})
+
+it('groups identical checks and keeps distinct requirements in Portuguese', async () => {
+  const { fixture } = setup()
+  platform.workflow.qa.language = 'pt-PT'
+  fixture.issue.fields.description = [
+    'Critérios de aceitação:',
+    'Limpar filtros PRIVATE',
+    'Usar filtros com o teclado',
+    'Repor filtros',
+    'Em português, confirmar a mensagem sem resultados ao filtrar',
+    'PRIVATE',
+    'Em inglês, confirmar a tradução no telemóvel',
+  ].join('\n')
+  const result = await syncJira({ ...opts, apply: false })
+  const checks = result.lines.filter((line) => line.startsWith('Critério'))
+  expect(checks).toHaveLength(5)
+  expect(checks[0]).toMatch(/^Critérios 1, 3 · .*seleções iniciais/)
+  expect(checks[1]).toMatch(/^Critério 2 · .*Shift\+Tab.*itens correspondentes/)
+  expect(checks[2]).toMatch(/^Critério 4 · Seleciona português.*pontuação/)
+  expect(checks[3]).toMatch(/^Critério 5 · Reproduz/)
+  expect(checks[4]).toMatch(/^Critério 6 · Seleciona inglês.*ecrã estreito.*tradução/)
+  expect(JSON.stringify(result)).not.toContain('PRIVATE')
+})
+
+it('checks the criterion limit before grouping repeated instructions', async () => {
+  const { fixture, writes } = setup()
+  fixture.issue.fields.description = [
+    'Acceptance criteria:',
+    ...Array.from({ length: 31 }, (_, i) => 'Clear filters ' + i),
+  ].join('\n')
+  await expect(syncJira(opts)).rejects.toThrow('Too many criteria')
+  expect(writes).toHaveLength(0)
+})
+
 it('combines transition and comment after a verified review, with no second write', async () => {
   const { fixture, writes } = setup()
   fixture.history.push({
