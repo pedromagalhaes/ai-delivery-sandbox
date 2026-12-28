@@ -178,6 +178,7 @@ it('keeps only the scope code from a structured Codex refusal', () => {
   expect(result('none', 'needs_info', 'test_change_required')).toEqual({
     decision: 'needs_info',
     needsInfoReason: 'test_change_required',
+    needsInfoHasQuestion: true,
     turns: null,
     costUsd: 0.02,
     durationMs: 123,

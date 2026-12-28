@@ -267,6 +267,7 @@ it('publishes only a bounded clarification code and metrics for needs_info', () 
     expect(result(reason)).toEqual({
       decision: 'needs_info',
       needsInfoReason: reason,
+      needsInfoHasQuestion: true,
       turns: null,
       costUsd: null,
       durationMs: null,
@@ -283,6 +284,7 @@ it('publishes only a bounded clarification code and metrics for needs_info', () 
     expect(result(reason)).toEqual({
       decision: 'needs_info',
       needsInfoReason: 'unspecified',
+      needsInfoHasQuestion: true,
       turns: null,
       costUsd: null,
       durationMs: null,

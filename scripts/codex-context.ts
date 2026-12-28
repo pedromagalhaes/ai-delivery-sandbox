@@ -62,3 +62,51 @@ export function compactHistory(input: Item[]) {
     stalled: repeating(history),
   }
 }
+
+function sourceRead(call: Item) {
+  if (call.name !== 'read' || typeof call.arguments !== 'string') return false
+  try {
+    const { path, startLine = '1', endLine = '120' } = JSON.parse(call.arguments)
+    return (
+      typeof path === 'string' &&
+      /^(src|e2e)\/(?:[\w-]+\/)*[\w-][\w.-]*\.(?:vue|tsx?|jsx?|css)$/.test(path) &&
+      [startLine, endLine].every(
+        (value) => typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value),
+      ) &&
+      Number(endLine) >= Number(startLine) &&
+      Number(endLine) - Number(startLine) < 120
+    )
+  } catch {
+    return false
+  }
+}
+
+export function deferOldReads(items: Item[], targetBytes: number) {
+  const reads: number[] = []
+  for (const [index, item] of items.entries()) {
+    const call = items[index - 1]
+    if (
+      item.type === 'function_call_output' &&
+      call?.type === 'function_call' &&
+      typeof call.call_id === 'string' &&
+      call.call_id &&
+      call.call_id === item.call_id &&
+      sourceRead(call)
+    )
+      reads.push(index)
+  }
+  const input = items.slice()
+  let saved = 0
+  let count = 0
+  for (const index of reads.slice(0, -2)) {
+    const item = items[index]!
+    const output = '[Earlier source omitted for budget. Read the range again if needed.]'
+    const bytes = Buffer.byteLength(JSON.stringify(item.output))
+    if (bytes < 1024) continue
+    input[index] = { ...item, output }
+    saved += bytes - Buffer.byteLength(JSON.stringify(output))
+    count++
+    if (saved >= targetBytes) break
+  }
+  return { input, count }
+}

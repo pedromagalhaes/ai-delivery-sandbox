@@ -99,15 +99,17 @@ it('keeps different results and does not deduplicate across edits or checks', ()
 
 it('reserves working headroom and uses a tool-free final turn only when needed', () => {
   const raw = history(exchange(1))
-  const { max_output_tokens, ...request } = JSON.parse(codexRequest(raw, 1))
-  expect(max_output_tokens).toBe(8192)
+  const request = JSON.parse(codexRequest(raw, 1))
+  expect(request.max_output_tokens).toBe(8192)
   const input = (Buffer.byteLength(JSON.stringify(request)) + 4096) * 0.75
   const budget = (input * 2 + 16384 * 0.75 + (2048 + 1500) * 4.5) / 1e6
   expect(JSON.parse(codexRequest(raw, budget)).max_output_tokens).toBe(1500)
   const remaining = (input + 10000) / 1e6
-  const { max_output_tokens: cap, ...final } = JSON.parse(codexRequest(raw, remaining))
+  const final = JSON.parse(codexRequest(raw, remaining))
   expect(final.tool_choice).toBe('none')
-  expect(codexReservation(JSON.stringify(final), cap)).toBeLessThanOrEqual(remaining)
+  expect(codexReservation(JSON.stringify(final), final.max_output_tokens)).toBeLessThanOrEqual(
+    remaining,
+  )
   expect(() => codexRequest(raw, 0.001)).toThrow('Budget exhausted')
 })
 
@@ -146,8 +148,8 @@ it('reserves the next request even when previous charges are below the budget', 
 
 it('reserves uncached mini input and caps output at the remaining budget', () => {
   const raw = JSON.stringify(body)
-  const { max_output_tokens, ...request } = JSON.parse(codexRequest(raw, 1))
-  expect(max_output_tokens).toBe(8192)
+  const request = JSON.parse(codexRequest(raw, 1))
+  expect(request.max_output_tokens).toBe(8192)
   const input = (Buffer.byteLength(JSON.stringify(request)) + 4096) * 0.75
   const budget = (tokens: number) => (input + tokens * 4.5) / 1e6
   expect(JSON.parse(codexRequest(raw, budget(256.5))).max_output_tokens).toBe(256)
@@ -172,8 +174,8 @@ it('distinguishes local refusals without sending data or logging payloads', asyn
       await response.text()
     }
     expect(request).not.toHaveBeenCalled()
-    const { max_output_tokens: cap, ...payload } = JSON.parse(codexRequest(sample, 1))
-    expect(cap).toBe(8192)
+    const payload = JSON.parse(codexRequest(sample, 1))
+    expect(payload.max_output_tokens).toBe(8192)
     const requestBytes = Buffer.byteLength(JSON.stringify(payload))
     const refusal = log.mock.calls[1]![0]
     expect(isRefusal(JSON.stringify(refusal))).toBe(true)
@@ -374,10 +376,56 @@ async function checkFailure(httpStatus: number | null, payload: string) {
 it('keeps the minimum output reservation at the observed budget boundary', () => {
   const remaining = 0.25 - 0.1075896
   const raw = { ...body, instructions: '' }
-  const { max_output_tokens, ...request } = JSON.parse(codexRequest(JSON.stringify(raw), 1))
-  expect(max_output_tokens).toBe(8192)
+  const request = JSON.parse(codexRequest(JSON.stringify(raw), 1))
+  expect(request.max_output_tokens).toBe(8192)
   raw.instructions = 'x'.repeat(184248 - Buffer.byteLength(JSON.stringify(request)))
   expect(JSON.parse(codexRequest(JSON.stringify(raw), remaining)).max_output_tokens).toBe(256)
   raw.instructions += 'x'
   expect(() => codexRequest(JSON.stringify(raw), remaining)).toThrow('Budget exhausted')
+})
+
+it('recovers a working turn under pressure while reserving the full final turn', () => {
+  const calls = Array.from({ length: 8 }, (_, i) =>
+    exchange(i, 'read', String(i).repeat(5000), JSON.stringify({ path: 'src/page' + i + '.vue' })),
+  )
+  const raw = JSON.parse(
+    history(
+      exchange(20, 'read', 'a'.repeat(1400), '{"path":"src/AGENTS.md"}'),
+      exchange(21, 'check', 'f'.repeat(1100)),
+      exchange(22, 'write', 'Written'),
+      exchange(23, 'read', 'b'.repeat(1103), '{'),
+      ...calls,
+    ),
+  )
+  raw.input.find(
+    (item: { type: string; call_id: string }) =>
+      item.type === 'function_call_output' && item.call_id === '0',
+  ).output = [{ type: 'input_text', text: '€'.repeat(1655) }]
+  raw.instructions = ''
+  raw.instructions = 'x'.repeat(105152 - Buffer.byteLength(codexRequest(JSON.stringify(raw), 1)))
+  const original = codexRequest(JSON.stringify(raw), 1)
+  expect(Buffer.byteLength(original)).toBe(105152)
+  const remaining = 0.25 - 0.06919245
+  const cost = (bytes: number, cap: number) =>
+    ((bytes + 4096 + 105152 + 4096 + 16384) * 0.75 + (cap + 2048) * 4.5) / 1e6
+  expect(cost(105152, 1024)).toBeGreaterThan(remaining)
+  const serialized = codexRequest(JSON.stringify(raw), remaining)
+  const working = JSON.parse(serialized)
+  expect(working.tool_choice).toBeUndefined()
+  expect(working.max_output_tokens).toBe(3916)
+  expect(cost(Buffer.byteLength(serialized), working.max_output_tokens + 1)).toBeGreaterThan(
+    remaining,
+  )
+  expect(cost(Buffer.byteLength(serialized), working.max_output_tokens)).toBeLessThanOrEqual(
+    remaining,
+  )
+  const expected = JSON.parse(original)
+  const marker = expect.stringContaining('Earlier source omitted')
+  for (const item of expected.input) {
+    if (item.type === 'function_call_output' && Number(item.call_id) < 6) item.output = marker
+  }
+  expect(working.input).toEqual(expected.input)
+  const final = JSON.parse(codexRequest(JSON.stringify(raw), 0.11))
+  expect(final.tool_choice).toBe('none')
+  expect(final.input).toEqual(JSON.parse(original).input)
 })

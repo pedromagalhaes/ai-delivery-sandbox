@@ -1,4 +1,5 @@
 import { isRefusal } from './codex-refusals.ts'
+import { questionEvidence } from './clarification.ts'
 import { agentProfile } from './agent-profiles.ts'
 import { publicReasons, readableScopeReasons } from './report.ts'
 import { platform } from './platform.ts'
@@ -27,6 +28,7 @@ export function codexResult(raw: string, logs: string, duration: string) {
   const durationMs = Number(duration)
   if (!Number.isSafeInteger(durationMs) || durationMs < 0 || !duration.trim())
     throw new Error('Invalid duration')
+  let stop: 'budget' | 'no_progress' | undefined
   let costUsd = 0
   let count = 0
   for (const line of logs.trim().split('\n')) {
@@ -43,11 +45,17 @@ export function codexResult(raw: string, logs: string, duration: string) {
       throw new Error('Invalid proxy accounting')
     count++
     costUsd = event.spentUsd
+    stop =
+      event.finalReason === 'budget' || event.finalReason === 'no_progress'
+        ? event.finalReason
+        : undefined
   }
   if (!count) throw new Error('Missing proxy accounting')
   return {
     decision: result.decision,
     ...publicReasons(result.decision, result.scopeReason, result.needsInfoReason),
+    ...(result.decision === 'needs_info' ? questionEvidence(result.questions) : {}),
+    ...(result.decision === 'needs_info' && stop ? { needsInfoStop: stop } : {}),
     turns: null,
     costUsd,
     durationMs,

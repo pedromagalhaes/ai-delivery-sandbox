@@ -2,7 +2,7 @@ import { refusals } from './codex-refusals.ts'
 import { createServer } from 'node:http'
 import { agentProfile, codexModel } from './agent-profiles.ts'
 import { tools } from './workspace-tools.ts'
-import { compactHistory } from './codex-context.ts'
+import { compactHistory, deferOldReads } from './codex-context.ts'
 
 const model = agentProfile('codex').model
 const { inputPrice, cachedPrice, outputPrice } = codexModel.usdPerMillion
@@ -99,20 +99,35 @@ function prepareRequest(body: string, remaining: number) {
       },
     ],
   }
-  const size = () => Buffer.byteLength(JSON.stringify(request))
+  const serialize = (limit = 8192) => JSON.stringify({ ...request, max_output_tokens: limit })
+  const size = () => Buffer.byteLength(serialize())
   const available = remaining * million
   const reserve = (bytes: number) => (bytes + 4096) * inputPrice
   const initial = size()
-  const finalTokens = 2048
-  const next = reserve(initial + 16384) + finalTokens * outputPrice
-  const workingCap = Math.floor((available - reserve(initial) - next) / outputPrice)
+  // The next turn can restore every source read omitted from this request.
+  const next = reserve(initial + 16384) + 2048 * outputPrice
+  const capacity = (bytes: number) => Math.floor((available - reserve(bytes) - next) / outputPrice)
+  let workingCap = capacity(initial)
+  let deferredReads = 0
+  if (!context.stalled && context.calls > 0 && workingCap < 1024) {
+    const target = Math.ceil(((4096 - workingCap) * outputPrice) / inputPrice)
+    const candidate = deferOldReads(context.items, target)
+    request.input = candidate.input
+    const cap = capacity(size())
+    if (cap >= 1024) {
+      workingCap = cap
+      deferredReads = candidate.count
+    } else {
+      request.input = context.items
+    }
+  }
   const finish = context.stalled || (context.calls > 0 && workingCap < 1024)
   if (finish) {
     Object.assign(request, {
       tool_choice: 'none',
       instructions:
         (request.instructions ?? '') +
-        '\nReturn the final structured result now. No more tools. Never claim unverified work or report implement for an incomplete change. Include outstanding checks in not_verified.',
+        '\nReturn the final structured result now. No more tools. Never claim unverified work or report implement for an incomplete change. Include outstanding checks in not_verified. For incomplete work without a product question or policy blocker, return needs_info with needsInfoReason unspecified and questions=[]. Never invent questions.',
     })
   }
   const bytes = size()
@@ -135,14 +150,15 @@ function prepareRequest(body: string, remaining: number) {
   }
   if (!Number.isFinite(limit) || limit < 256) throw new ReservationError(metrics)
   return {
-    body: JSON.stringify({ ...request, max_output_tokens: limit }),
+    body: serialize(limit),
     metrics,
     finish,
     diagnostics: context.calls
       ? {
           removedBytes:
             Buffer.byteLength(JSON.stringify(data.input)) -
-            Buffer.byteLength(JSON.stringify(context.items)),
+            Buffer.byteLength(JSON.stringify(request.input)),
+          deferredReads,
           repeatedReads: context.duplicates,
           finalReason: context.stalled ? 'no_progress' : finish ? 'budget' : 'none',
         }
