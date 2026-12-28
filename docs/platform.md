@@ -267,11 +267,24 @@ required. Unknown or repeated keys, aliases and unapproved profiles fail
 validation. Branch names must use one segment. Each repository uses a
 reviewed Vue or React profile for web, UI or core.
 
-The delivery budget accepts USD 0.01 to 1.00 per run. It is passed to the
-proxy and runner. A request already in flight may exceed the estimate.
-The separate Codex compatibility probe keeps its own USD 0.10 ceiling and is
-disabled when Codex is disallowed. Cross-run ticket and monthly accounting
-are not implemented. Unsupported budget fields are rejected.
+Both `budget.perRunUsd` and the optional `budget.perTicketUsd` accept USD
+0.01 to 1.00. The ticket limit defaults to the run limit. For each controller,
+paid deliveries sharing a Jira key also share the allowance across approvals,
+targets and agents. Every attempt still needs a fresh approval. The runner
+and proxy receive the smaller of the run ceiling and the remaining allowance.
+
+The protected run log records each reservation in micro-USD. A matching
+Codex proxy total releases unused funds, rounding cost up to the next
+micro-USD. Missing results and other models retain the whole reservation.
+An unresolved legacy claim without a reservation retains USD 1.00.
+Incomplete history blocks paid work. Manual QA reserves zero.
+For example, with both limits set to 0.25, a verified cost of 0.08 leaves
+0.17 for the next authorised attempt. Check unresolved claims before retrying.
+
+This controls admission using estimates. An in-flight request may exceed
+its estimate. Configure provider limits separately. There is no monthly
+or cross-controller ledger. The separate Codex compatibility probe keeps
+its own USD 0.10 ceiling and is disabled when Codex is disallowed.
 
 The security settings are mandatory invariants. A client cannot disable
 isolation, switch on automatic merge or opt out of human review. Configure

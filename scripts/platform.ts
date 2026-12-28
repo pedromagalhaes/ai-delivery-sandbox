@@ -87,7 +87,10 @@ export function parsePlatform(source: string) {
     .split(/, */)
   if (!allowed.includes(defaultAgent) || new Set(allowed).size !== allowed.length) invalid()
   const perRunUsd = Number(take('budget.perRunUsd', /^(?:1(?:\.00?)?|0\.\d{1,2})$/))
-  if (perRunUsd <= 0) invalid()
+  const perTicketUsd = entries.has('budget.perTicketUsd')
+    ? Number(take('budget.perTicketUsd', /^(?:1(?:\.00?)?|0\.\d{1,2})$/))
+    : perRunUsd
+  if (perRunUsd <= 0 || perTicketUsd <= 0) invalid()
   take('security.humanReview', /^true$/)
   take('security.automaticMerge', /^false$/)
   take('security.networkIsolation', /^true$/)
@@ -124,6 +127,7 @@ export function parsePlatform(source: string) {
     defaultAgent,
     allowed,
     perRunUsd,
+    perTicketUsd,
     repositories,
   }
 }

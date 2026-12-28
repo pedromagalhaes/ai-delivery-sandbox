@@ -86,10 +86,20 @@ export function authorize(
   }
 }
 
-export async function claimOnce(path: string, token: string, sha: string, runId: string) {
+export async function claimOnce(
+  path: string,
+  token: string,
+  sha: string,
+  runId: string,
+  reservedMicroUsd: number,
+) {
   const identity = /^approvals\/([^/]+)-\d+\.json$/.exec(path)
   if (
     !/^[1-9]\d{0,19}$/.test(runId) ||
+    !Number.isSafeInteger(reservedMicroUsd) ||
+    reservedMicroUsd < 0 ||
+    reservedMicroUsd >
+      Math.round(Math.min(platform.perRunUsd, platform.perTicketUsd) * 1_000_000) ||
     !identity ||
     !validKey(identity[1]!) ||
     !/^[a-f0-9]{40}$/.test(sha) ||
@@ -104,7 +114,9 @@ export async function claimOnce(path: string, token: string, sha: string, runId:
     body: JSON.stringify({
       branch: 'run-log',
       message: 'Reserve Jira delivery ' + path,
-      content: Buffer.from(JSON.stringify({ baseSha: sha, runId })).toString('base64'),
+      content: Buffer.from(JSON.stringify({ baseSha: sha, runId, reservedMicroUsd })).toString(
+        'base64',
+      ),
     }),
   })
   if (response.status !== 201)

@@ -1,4 +1,5 @@
 import { scopeInstruction } from './scope-guide.ts'
+import { ticketBudget } from './ticket-budget.ts'
 import { manualQA } from './manual-qa.ts'
 import { deliveryEvent, deliveryEvents } from './delivery-events.ts'
 import { awaitBaseline } from './baseline.ts'
@@ -54,7 +55,7 @@ if (mode === 'pin') {
   output('target', plan.name)
   output('branch', platform.defaultBranch)
   output('app', platform.appSlug)
-  output('budget', String(platform.perRunUsd))
+  if (deliveryMode === 'access') output('budget', String(platform.perRunUsd))
   output('sha', pinned.sha)
   output('repository', plan.repository)
   console.log('Pinned target:', plan.repository, pinned.sha)
@@ -68,6 +69,8 @@ if (mode === 'pin') {
   const change = await latestJiraChange(key, cloud, auth)
   const sha = required('BASE_SHA')
   await verifyTargetRevision(target, required('GITHUB_TOKEN'), sha)
+  const allowance =
+    mode === 'claim' && !manual ? await ticketBudget(key, required('GH_TOKEN')) : null
   const now = Date.now()
   const binding = {
     runId: required('GITHUB_RUN_ID'),
@@ -88,7 +91,12 @@ if (mode === 'pin') {
   )
   if (mode === 'claim') {
     const receipt = reservationReceipt(binding, now)
-    await claimOnce(approval.claim, required('GH_TOKEN'), sha, binding.runId)
+    const token = required('GH_TOKEN')
+    const budget = allowance ?? { spent: 0, held: 0, available: 0 }
+    if (!manual && !budget.available) throw new Error('Missing ticket reservation')
+    await claimOnce(approval.claim, token, sha, binding.runId, budget.available)
+    output('budget', (budget.available / 1_000_000).toFixed(6))
+    if (!manual) console.log('Ticket budget (micro-USD):', JSON.stringify(budget))
     output('reservation', receipt)
   }
   if (mode === 'prepare') {
