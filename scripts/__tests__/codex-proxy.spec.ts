@@ -181,6 +181,8 @@ it('distinguishes local refusals without sending data or logging payloads', asyn
     expect(isRefusal(JSON.stringify(refusal))).toBe(true)
     for (const extra of [
       { spentUsd: 1 },
+      { reservationShortfallMicroUsd: 'private' },
+      { reservationShortfallMicroUsd: -1 },
       { outputTokenCap: 256 },
       { requestBytes: -1 },
       { toolOutputBytes: 'private' },
@@ -196,6 +198,7 @@ it('distinguishes local refusals without sending data or logging payloads', asyn
           toolOutputBytes: Buffer.byteLength(JSON.stringify(output)),
           inputReserveMicroUsd: Math.ceil((requestBytes + 4096) * 0.75),
           outputTokenCap: 0,
+          reservationShortfallMicroUsd: Math.ceil((requestBytes + 4096) * 0.75 + 256 * 4.5 - 1000),
         },
       ],
       [{ refused: 'request_too_large', httpStatus: 413 }],
@@ -429,3 +432,103 @@ it('recovers a working turn under pressure while reserving the full final turn',
   expect(final.tool_choice).toBe('none')
   expect(final.input).toEqual(JSON.parse(original).input)
 })
+
+it.each([
+  { bytes: 104957, available: 0.18080755, saving: 5923, gap: 8883.95 },
+  { bytes: 60272, available: 0.11929805, saving: 2244, gap: 3365.95 },
+])(
+  'reserves the next compacted turn at $bytes bytes',
+  async ({ bytes, available, saving, gap }) => {
+    const marker = '[Earlier source omitted for budget. Read the range again if needed.]'
+    const source = (id: number, output: string) =>
+      exchange(id, 'read', output, JSON.stringify({ path: 'src/file' + id + '.ts' }))
+    const raw = JSON.parse(
+      history(
+        source(1, 'x'.repeat(saving + marker.length)),
+        source(2, 'recent'),
+        source(3, 'latest'),
+      ),
+    )
+    raw.instructions = ''
+    raw.instructions = 'p'.repeat(bytes - Buffer.byteLength(codexRequest(JSON.stringify(raw), 1)))
+    expect(Buffer.byteLength(codexRequest(JSON.stringify(raw), 1))).toBe(bytes)
+    expect(JSON.parse(codexRequest(JSON.stringify(raw), available)).tool_choice).toBe('none')
+    const request = vi.fn<typeof fetch>().mockImplementation(async () => new Response(event))
+    const log = vi.fn<(event: Record<string, unknown>) => void>()
+    const proxy = createCodexProxy({
+      apiKey: 'fixture',
+      maxUsd: available,
+      maxRequests: 5,
+      request,
+      log,
+    })
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+    try {
+      const post = async (server = proxy) => {
+        const response = await fetch(
+          'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/v1/responses',
+          { method: 'POST', body: JSON.stringify(raw) },
+        )
+        expect(response.status).toBe(200)
+        await response.text()
+        return JSON.parse(String(request.mock.calls.at(-1)![1]!.body))
+      }
+      const first = await post()
+      expect(first.tool_choice).toBeUndefined()
+      expect(first.max_output_tokens).toBe(1024)
+      expect(first.input[2].output).toBe(marker)
+      const compact = bytes - saving
+      const required = (2 * (compact + 4096) + 16384) * 0.75 + (1024 + 2048) * 4.5
+      expect(required).toBeLessThanOrEqual(available * 1e6)
+      expect(required + 1.5).toBeGreaterThan(available * 1e6)
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestBytes: compact,
+          nextReserveMicroUsd: Math.ceil((compact + 4096 + 16384) * 0.75 + 2048 * 4.5),
+        }),
+      )
+      const instructions = raw.instructions
+      raw.instructions = ''
+      const separate = createCodexProxy({
+        apiKey: 'fixture',
+        maxUsd: available,
+        maxRequests: 1,
+        request,
+        log,
+      })
+      await new Promise<void>((resolve) => separate.listen(0, '127.0.0.1', resolve))
+      try {
+        expect((await post(separate)).input[2].output).toBe(raw.input[3].output)
+      } finally {
+        separate.close()
+      }
+      raw.input.push(...exchange(4, 'check', 'failed'))
+      const second = await post()
+      expect(second.input[2].output).toBe(marker)
+      expect(second.input.at(-1).output).toBe('failed')
+      expect(log).toHaveBeenCalledWith(expect.objectContaining({ retainedReads: 1 }))
+      raw.input[3].output = 'changed'.repeat(100)
+      expect((await post()).input[2].output).toBe('changed'.repeat(100))
+      raw.instructions = instructions
+      raw.input.splice(-3)
+      raw.input[3].output = 'x'.repeat(saving + marker.length)
+      raw.input[2].arguments = JSON.stringify({ path: 'src/AGENTS.md' })
+      raw.instructions = 'p'.repeat(
+        instructions.length + bytes - Buffer.byteLength(codexRequest(JSON.stringify(raw), 1)),
+      )
+      const prior = Number(log.mock.calls.at(-1)![0].spentUsd)
+      const last = await post()
+      expect(last.tool_choice).toBe('none')
+      expect(last.input[2].output).toBe(raw.input[3].output)
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          finalReason: 'budget',
+          workingShortfallMicroUsd: Math.ceil(gap + prior * 1e6),
+        }),
+      )
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/fixture|opaque|AGENTS|recent|xxxxx/)
+    } finally {
+      proxy.close()
+    }
+  },
+)

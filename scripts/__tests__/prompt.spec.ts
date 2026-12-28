@@ -98,6 +98,7 @@ it.each(['claude-code', 'codex'])(
     const prompt = buildPrompt(ticket, agent).split('</ticket>')[1]!
     expect(prompt).toContain('R0 candidates: src/i18n/en.json, src/i18n/pt.json')
     expect(prompt.includes('startLine and endLine')).toBe(agent === 'codex')
+    expect(prompt.includes('Reopen omitted ranges only if needed')).toBe(agent === 'codex')
     expect(prompt.includes('avoid repeated reads')).toBe(agent === 'codex')
     expect(prompt.includes('replace_text')).toBe(agent === 'codex')
     expect(prompt.includes('map each criterion')).toBe(agent === 'codex')

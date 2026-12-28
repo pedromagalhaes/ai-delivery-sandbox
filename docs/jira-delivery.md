@@ -217,15 +217,27 @@ response and can occur below the spending ceiling. The latter indicates
 repeated tool calls. Inspect these signals before asking for a ticket change.
 Neither establishes what the agent wanted to ask. Older records may omit them.
 
-When fewer than 1,024 working tokens fit, the proxy tries to recover a
-working turn by replacing older source reads of at least 1 KiB with a marker.
-It keeps the two latest source reads, call arguments, ticket, instructions,
-edits and check results. The proxy logs only the count in `deferredReads`.
-If the reduced request still cannot support a working turn, the proxy
-restores the original compacted history for a tool-free response. Repeated
-cycles still stop immediately. The calculation includes the output limit
-field and reserves the full uncached history before deferring reads,
-16 KiB of growth and 2,048 final tokens for the next turn.
+When fewer than 1,024 working tokens fit, the proxy replaces older eligible
+source reads of at least 512 serialized bytes with a marker. It retains the
+two most recent source reads, ticket, instructions, tool arguments, edits and
+check results. Only fingerprints of omitted call/result pairs persist in
+memory until the next request in the same proxy. A changed pair or a new
+read with a different call ID does not inherit the previous omission.
+
+The proxy reserves uncached input using the compacted request size for both
+turns, plus 16 KiB of growth and 2,048 final tokens. Stateless estimates keep
+the full next input reservation. Each new request is measured again before
+dispatch. If further omissions cannot recover a working turn, the proxy
+discards those new omissions and requests a tool-free final response.
+Repeated cycles still stop immediately.
+
+Proxy logs report total and carried omissions in `deferredReads` and
+`retainedReads`. `nextReserveMicroUsd` is the next-turn allowance, not a
+charge. On a budget stop, `workingShortfallMicroUsd` reports the additional
+microdollars needed for the minimum working turn after eligible reductions.
+On reservation refusal, `reservationShortfallMicroUsd` covers the gap for
+the minimum 256-token response. Both gaps round up. No fingerprints or
+source text are logged.
 
 The agent runs the commands assigned by the stack profile. For web targets,
 the pipeline runs `pnpm test:e2e` separately after the gate. This check is

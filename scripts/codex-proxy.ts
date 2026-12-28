@@ -50,13 +50,14 @@ interface ContextMetrics {
   toolOutputBytes: number
   inputReserveMicroUsd: number
   outputTokenCap: number
+  reservationShortfallMicroUsd?: number
 }
 
 export function codexRequest(body: string, remaining: number) {
   return prepareRequest(body, remaining).body
 }
 
-function prepareRequest(body: string, remaining: number) {
+function prepareRequest(body: string, remaining: number, previous?: ReadonlySet<string>) {
   const data = JSON.parse(body)
   if (
     data.model !== model ||
@@ -103,24 +104,32 @@ function prepareRequest(body: string, remaining: number) {
   const size = () => Buffer.byteLength(serialize())
   const available = remaining * million
   const reserve = (bytes: number) => (bytes + 4096) * inputPrice
+  const retained = deferOldReads(context.items, 0, previous)
+  request.input = retained.input
+  let deferred = retained.keys
   const initial = size()
-  // The next turn can restore every source read omitted from this request.
-  const next = reserve(initial + 16384) + 2048 * outputPrice
-  const capacity = (bytes: number) => Math.floor((available - reserve(bytes) - next) / outputPrice)
-  let workingCap = capacity(initial)
-  let deferredReads = 0
+  // Stateless callers cannot guarantee that omitted reads stay out of the next request.
+  const next = (bytes: number) => reserve((previous ? bytes : initial) + 16384) + 2048 * outputPrice
+  const room = (bytes: number) => available - reserve(bytes) - next(bytes)
+  let workingCap = Math.floor(room(initial) / outputPrice)
+  let shortfall = 0
   if (!context.stalled && context.calls > 0 && workingCap < 1024) {
-    const target = Math.ceil(((4096 - workingCap) * outputPrice) / inputPrice)
-    const candidate = deferOldReads(context.items, target)
+    const target = Math.ceil(
+      (4096 * outputPrice - room(initial)) / (inputPrice * (previous ? 2 : 1)),
+    )
+    const candidate = deferOldReads(retained.input, target)
     request.input = candidate.input
-    const cap = capacity(size())
+    const candidateRoom = room(size())
+    const cap = Math.floor(candidateRoom / outputPrice)
     if (cap >= 1024) {
       workingCap = cap
-      deferredReads = candidate.count
+      deferred = new Set([...deferred, ...candidate.keys])
     } else {
-      request.input = context.items
+      shortfall = Math.ceil(1024 * outputPrice - candidateRoom)
+      request.input = retained.input
     }
   }
+  const nextReserveMicroUsd = Math.ceil(next(size()))
   const finish = context.stalled || (context.calls > 0 && workingCap < 1024)
   if (finish) {
     Object.assign(request, {
@@ -148,9 +157,15 @@ function prepareRequest(body: string, remaining: number) {
     inputReserveMicroUsd: Math.ceil(reserved),
     outputTokenCap: Number.isFinite(limit) && limit >= 256 ? limit : 0,
   }
-  if (!Number.isFinite(limit) || limit < 256) throw new ReservationError(metrics)
+  if (!Number.isFinite(limit) || limit < 256) {
+    throw new ReservationError({
+      ...metrics,
+      reservationShortfallMicroUsd: Math.ceil(reserved + 256 * outputPrice - available),
+    })
+  }
   return {
     body: serialize(limit),
+    deferred,
     metrics,
     finish,
     diagnostics: context.calls
@@ -158,7 +173,10 @@ function prepareRequest(body: string, remaining: number) {
           removedBytes:
             Buffer.byteLength(JSON.stringify(data.input)) -
             Buffer.byteLength(JSON.stringify(request.input)),
-          deferredReads,
+          deferredReads: deferred.size,
+          retainedReads: retained.keys.size,
+          ...(!finish && { nextReserveMicroUsd }),
+          ...(shortfall && { workingShortfallMicroUsd: shortfall }),
           repeatedReads: context.duplicates,
           finalReason: context.stalled ? 'no_progress' : finish ? 'budget' : 'none',
         }
@@ -265,6 +283,7 @@ export function createCodexProxy({
     maxRequests < 1
   )
     throw new Error('Invalid proxy limits')
+  let deferred = new Set<string>()
   let spent = 0
   let served = 0
   const reported = new Set<string>()
@@ -302,10 +321,13 @@ export function createCodexProxy({
         if (size > 1024 * 1024) return refuse('request_too_large')
         chunks.push(chunk)
       }
-      const { body, metrics, finish, diagnostics } = prepareRequest(
-        Buffer.concat(chunks).toString('utf8'),
-        maxUsd - spent,
-      )
+      const {
+        body,
+        metrics,
+        finish,
+        diagnostics,
+        deferred: nextDeferred,
+      } = prepareRequest(Buffer.concat(chunks).toString('utf8'), maxUsd - spent, deferred)
       timeout = AbortSignal.timeout(180000)
       sent = true
       served++
@@ -338,6 +360,7 @@ export function createCodexProxy({
       category = 'invalid_usage'
       const usd = codexCost(stream.toString('utf8'))
       category = 'proxy_error'
+      deferred = nextDeferred
       spent += usd
       log({ model, request: served, usd, spentUsd: spent, ...metrics, ...diagnostics })
       if (finish) stopped = true
