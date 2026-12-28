@@ -5,6 +5,11 @@ const questions = {
   coverage_unclear: 'Which existing test verifies the requested behaviour?',
   test_change_required: 'Can the request include the necessary test change?',
   data_source: 'Which existing data source or field should supply the values?',
+  group_identity: 'Which identifier determines whether two records belong to the same group?',
+  inclusion_rule: 'Which records or outcomes should count towards the result?',
+  calculation_rule: 'Which formula, threshold or rounding rule should apply?',
+  missing_value: 'How should missing values affect the calculation compared with zero?',
+  ordering_rule: 'In what order should groups appear and how should ties be resolved?',
   filter_interaction: 'How should this filter combine with other filters and reset?',
   empty_state: 'What should happen when data is missing or there are no matches?',
   responsive_layout: 'How should the information appear on a narrow screen?',
@@ -28,14 +33,34 @@ ${Object.entries(questions)
   .join('\n')}
 Use unspecified only when no category fits. Never use none for needs_info.`
 
-export function clarificationDiagnostic(reason: unknown, implementationStarted: boolean) {
+export function questionEvidence(questions: string[]) {
+  return { needsInfoHasQuestion: questions.some((question) => question.trim().length > 0) }
+}
+
+export function clarificationDiagnostic(
+  reason: unknown,
+  implementationStarted: boolean,
+  stop?: unknown,
+) {
   const code =
     typeof reason === 'string' && Object.hasOwn(questions, reason)
       ? (reason as keyof typeof questions)
       : 'unspecified'
   const phase = implementationStarted ? 'implementation' : 'analysis'
+  const explanation =
+    stop === 'budget'
+      ? 'The proxy ended tool use to reserve budget for the final response. Review context size and remaining allowance before retrying.'
+      : stop === 'no_progress'
+        ? 'The proxy ended tool use after repeated calls without progress. Review the failing step before retrying.'
+        : ''
+  const guidance =
+    code === 'unspecified'
+      ? 'No specific product question was identified.'
+      : 'Suggested question | ' + questions[code]
   return {
     metadata: { needsInfoPhase: phase, needsInfoReason: code },
-    summary: `Clarification requested during ${phase} (${code}). Suggested question | ${questions[code]}`,
+    summary: [`Clarification requested during ${phase} (${code}).`, explanation, guidance]
+      .filter(Boolean)
+      .join(' '),
   }
 }

@@ -54,9 +54,12 @@ it('never interpolates unknown codes or agent text into a public question', () =
 })
 
 it.each([
-  ['codex', 'implementation', 'filter_interaction', 'reset'],
-  ['claude-code', 'analysis', 'responsive_layout', 'narrow screen'],
-])('records a safe %s diagnostic from the trusted runner', (agent, phase, reason, hint) => {
+  ['codex', 'implementation', 'filter_interaction', 'reset', 'none'],
+  ['claude-code', 'analysis', 'responsive_layout', 'narrow screen', 'budget'],
+  ['codex', 'implementation', 'unspecified', 'reserve budget', 'budget'],
+  ['codex', 'implementation', 'missing_value', 'compared with zero', 'no_progress'],
+  ['codex', 'implementation', 'group_identity', 'identifier', 'spoof'],
+])('records a safe %s diagnostic from the trusted runner', (agent, phase, reason, hint, stop) => {
   const root = mkdtempSync(join(tmpdir(), 'nau-clarify-'))
   try {
     const dir = join(root, 'agent-output')
@@ -69,7 +72,7 @@ it.each([
         scopeReason: 'none',
         needsInfoReason: reason,
         summary: 'private summary',
-        questions: ['private question'],
+        questions: stop === 'budget' && agent === 'codex' ? ['  '] : ['private question'],
         needsInfoPhase: 'spoof',
         changes: [],
         notes: [],
@@ -85,7 +88,12 @@ it.each([
         : JSON.stringify({ is_error: false, subtype: 'success', result: raw }),
     )
     put('result.json', raw)
-    put('proxy-log.jsonl', JSON.stringify({ model: 'gpt-5.4-mini', request: 1, spentUsd: 0.03 }))
+    put(
+      'proxy-log.jsonl',
+      JSON.stringify({ model: 'gpt-5.4-mini', request: 1, spentUsd: 0.03, finalReason: stop }),
+    )
+    if (phase === 'implementation')
+      put('changes.patch', stop === 'no_progress' ? 'private diff' : '')
     put('duration-ms', '12')
     const output = join(root, 'outputs')
     const summary = join(root, 'summary')
@@ -109,6 +117,16 @@ it.each([
     expect(metadata).toContain('"needsInfoReason":"' + reason + '"')
     expect(readFileSync(summary, 'utf8')).toBe(log)
     expect(log).toContain(hint)
+    const metrics = JSON.parse(metadata.split('metrics=')[1]!)
+    expect(metrics.needsInfoHasQuestion).toBe(!(agent === 'codex' && stop === 'budget'))
+    expect(metrics.needsInfoPatch).toBe(
+      phase === 'analysis' ? 'unknown' : stop === 'no_progress' ? 'present' : 'empty',
+    )
+    const forced = agent === 'codex' && (stop === 'budget' || stop === 'no_progress')
+    expect(metrics.needsInfoStop).toBe(forced ? stop : undefined)
+    expect(log.includes('Suggested question')).toBe(reason !== 'unspecified')
+    expect(log.includes('without progress')).toBe(stop === 'no_progress')
+    expect(log.includes('reserve budget')).toBe(forced && stop === 'budget')
     expect(log + metadata).not.toMatch(/private|spoof/)
   } finally {
     rmSync(root, { recursive: true, force: true })

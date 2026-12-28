@@ -136,11 +136,20 @@ if (mode === 'pin') {
           implementationStarted ? read('analysis-run.json') : undefined,
         )
   if (!('manualChange' in metadata) && metadata.decision === 'needs_info') {
-    const diagnostic = clarificationDiagnostic(metadata.needsInfoReason, implementationStarted)
-    Object.assign(metadata, diagnostic.metadata)
-    console.log(diagnostic.summary)
+    const diagnostic = clarificationDiagnostic(
+      metadata.needsInfoReason,
+      implementationStarted,
+      'needsInfoStop' in metadata ? metadata.needsInfoStop : undefined,
+    )
+    const patch = lstatSync(temp + '/agent-output/changes.patch', { throwIfNoEntry: false })
+    const needsInfoPatch = !patch?.isFile() ? 'unknown' : patch.size > 0 ? 'present' : 'empty'
+    Object.assign(metadata, diagnostic.metadata, { needsInfoPatch })
+    const question = metadata.needsInfoHasQuestion ? 'present' : 'absent'
+    const summary =
+      diagnostic.summary + ' Private question: ' + question + '. Patch: ' + needsInfoPatch + '.'
+    console.log(summary)
     if (process.env.GITHUB_STEP_SUMMARY)
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, diagnostic.summary + '\n')
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n')
   }
   if (!('manualChange' in metadata) && metadata.decision === 'out_of_scope') {
     const scopePhase = implementationStarted ? 'implementation' : 'analysis'

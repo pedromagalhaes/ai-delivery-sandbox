@@ -208,6 +208,25 @@ The Actions summary shows a suggested question from a fixed
 not the agent's original words. No additional model call is made. Do not infer
 a specific question from an older `unspecified` result.
 
+`needsInfoHasQuestion` indicates whether a non-blank private question was
+returned. `needsInfoPatch` reports `empty`, `present` or `unknown` from the
+runner's patch file. A partial patch is never published for this decision.
+For Codex, `needsInfoStop` is set only when the last metered proxy event
+reports `budget` or `no_progress`. The former reserves capacity for a final
+response and can occur below the spending ceiling. The latter indicates
+repeated tool calls. Inspect these signals before asking for a ticket change.
+Neither establishes what the agent wanted to ask. Older records may omit them.
+
+When fewer than 1,024 working tokens fit, the proxy tries to recover a
+working turn by replacing older source reads of at least 1 KiB with a marker.
+It keeps the two latest source reads, call arguments, ticket, instructions,
+edits and check results. The proxy logs only the count in `deferredReads`.
+If the reduced request still cannot support a working turn, the proxy
+restores the original compacted history for a tool-free response. Repeated
+cycles still stop immediately. The calculation includes the output limit
+field and reserves the full uncached history before deferring reads,
+16 KiB of growth and 2,048 final tokens for the next turn.
+
 The agent runs the commands assigned by the stack profile. For web targets,
 the pipeline runs `pnpm test:e2e` separately after the gate. This check is
 mandatory for publication. R1 paths in the prompt describe candidates only.
@@ -246,6 +265,11 @@ unchanged behaviour. Never bypass types, tests or repository boundaries.
 | `coverage_unclear` | The agent could not establish whether existing tests cover the change. |
 | `test_change_required` | The agent identified a necessary test edit that the ticket excludes. |
 | `data_source` | The source of a required value is unclear. |
+| `group_identity` | Which identifier defines a group? |
+| `inclusion_rule` | Which records should count? |
+| `calculation_rule` | Which formula, threshold or rounding rule applies? |
+| `missing_value` | How should missing data differ from zero? |
+| `ordering_rule` | How should groups and ties be ordered? |
 | `filter_interaction` | The behaviour of combined filters or reset is unclear. |
 | `empty_state` | The expected behaviour for missing data or no results is unclear. |
 | `responsive_layout` | The layout on smaller screens needs clarification. |

@@ -45,7 +45,9 @@ it.each([clarify, outside])(
       duration_ms: 50,
     })
     const reason =
-      analysis === clarify ? { needsInfoReason: 'missing_criteria' } : { scopeReason: 'deployment' }
+      analysis === clarify
+        ? { needsInfoReason: 'missing_criteria', needsInfoHasQuestion: true }
+        : { scopeReason: 'deployment' }
     const expected = {
       decision: analysis.decision,
       ...reason,

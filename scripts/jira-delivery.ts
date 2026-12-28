@@ -1,4 +1,5 @@
 import { ticketPreflight } from './ticket-preflight.ts'
+import { questionEvidence } from './clarification.ts'
 import { manualQA, requireManualTicket } from './manual-qa.ts'
 import { publicBlockRules } from './gate.ts'
 import { approvalValue, defaultAgent } from './agent-profiles.ts'
@@ -146,6 +147,7 @@ export function publicResult(result: string, cli: string, analysis?: string) {
   return {
     decision,
     ...(parsed.scopeReason ? { scopeReason: parsed.scopeReason } : {}),
+    ...(decision === 'needs_info' ? questionEvidence(parsed.questions) : {}),
     ...(parsed.needsInfoReason ? { needsInfoReason: parsed.needsInfoReason } : {}),
     ...metrics,
   }
