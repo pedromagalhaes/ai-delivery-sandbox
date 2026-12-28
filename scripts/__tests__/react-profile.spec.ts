@@ -111,11 +111,11 @@ it('routes an approved client Jira request only to the client branch and agent',
   expect(request.mock.calls[1]?.[0]).toBe(
     'https://api.github.com/repos/example-team/storefront/git/ref/heads/trunk',
   )
-  await claimOnce(delivery.claim, 'mock', sha, '123')
+  await claimOnce(delivery.claim, 'mock', sha, '123', 250000)
   expect(request.mock.calls[2]?.[0]).toBe(
     'https://api.github.com/repos/example-team/delivery-engine/contents/approvals/APP-1-77.json',
   )
-  await expect(claimOnce('approvals/NAU-1-77.json', 'mock', sha, '123')).rejects.toThrow(
+  await expect(claimOnce('approvals/NAU-1-77.json', 'mock', sha, '123', 250000)).rejects.toThrow(
     'Invalid claim',
   )
   expect(request).toHaveBeenCalledTimes(3)

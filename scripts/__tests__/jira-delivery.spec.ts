@@ -80,7 +80,7 @@ it('creates the claim once without an update SHA or ticket text', async () => {
     .mockResolvedValueOnce(new Response(null, { status: 201 }))
     .mockResolvedValueOnce(new Response(null, { status: 422 }))
   vi.stubGlobal('fetch', request)
-  await claimOnce(claim, 'mock', sha, '123')
+  await claimOnce(claim, 'mock', sha, '123', 250000)
   const [url, options] = request.mock.calls[0]!
   expect(url).toBe(
     'https://api.github.com/repos/pedromagalhaes/ai-delivery-sandbox/contents/' + claim,
@@ -92,9 +92,10 @@ it('creates the claim once without an update SHA or ticket text', async () => {
   expect(JSON.parse(Buffer.from(body.content, 'base64').toString())).toEqual({
     baseSha: sha,
     runId: '123',
+    reservedMicroUsd: 250000,
   })
-  await expect(claimOnce(claim, 'mock', sha, '123')).rejects.toThrow('422')
-  await expect(claimOnce('../other', 'mock', sha, '123')).rejects.toThrow('Invalid claim')
+  await expect(claimOnce(claim, 'mock', sha, '123', 250000)).rejects.toThrow('422')
+  await expect(claimOnce('../other', 'mock', sha, '123', 250000)).rejects.toThrow('Invalid claim')
   expect(request).toHaveBeenCalledTimes(2)
 })
 

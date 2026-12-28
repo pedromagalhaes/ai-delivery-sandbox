@@ -102,7 +102,7 @@ jobs:
       repository: ${{ steps.pin.outputs.repository }}
       target: ${{ steps.pin.outputs.target }}
       app: ${{ steps.pin.outputs.app }}
-      budget: ${{ steps.pin.outputs.budget }}
+      budget: ${{ steps.reserve.outputs.budget }}
       sha: ${{ steps.pin.outputs.sha }}
       reservation: ${{ steps.reserve.outputs.reservation }}
       checks: ${{ steps.profile.outputs.checks }}

@@ -56,3 +56,22 @@ it('leaves files intact for ambiguous, stale, invalid and oversized edits', ({
   expect(() => replace('key', 'new')).toThrow('Invalid replacement')
   expect(readFileSync(file, 'utf8')).toBe(original)
 })
+
+it('recovers from repeated keys without changing the wrong section or echoing values', ({
+  onTestFinished,
+}) => {
+  const { root, file, write, replace } = workspace()
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+  const original = '{\n"roadmap": {"empty":"old"},\n"runs": {"empty":"old"}\n}'
+  write(original)
+  expect(() => replace('"empty":"old"', '"empty":"new"')).toThrow(
+    'Multiple matches from line 2 to 3',
+  )
+  expect(() => replace('private value', 'new')).toThrow('No match found')
+  expect(readFileSync(file, 'utf8')).toBe(original)
+  replace('"runs": {"empty":"old"}', '"runs": {"empty":"new"}')
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+    roadmap: { empty: 'old' },
+    runs: { empty: 'new' },
+  })
+})

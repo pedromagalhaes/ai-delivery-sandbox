@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline'
 import { readFileSync } from 'node:fs'
-import { runTool, tools } from './workspace-tools.ts'
+import { EditFeedback, runTool, tools } from './workspace-tools.ts'
 
 const { commands, writableFiles } = JSON.parse(readFileSync('/opt/agent-commands', 'utf8'))
 if (!Array.isArray(commands) || (writableFiles !== null && !Array.isArray(writableFiles)))
@@ -23,9 +23,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (process.env.NAU_PHASE === 'analysis') throw new Error('Analysis has no workspace')
       const text = runTool('/work', commands, params.name, params.arguments, writableFiles)
       send({ result: { content: [{ type: 'text', text }] } })
-    } catch {
+    } catch (error) {
+      const text = error instanceof EditFeedback ? error.message : 'Operation refused or failed'
       send({
-        result: { isError: true, content: [{ type: 'text', text: 'Operation refused or failed' }] },
+        result: { isError: true, content: [{ type: 'text', text }] },
       })
     }
   } else send({ error: { code: -32601, message: 'Method not found' } })

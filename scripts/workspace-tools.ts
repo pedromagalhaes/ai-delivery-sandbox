@@ -49,11 +49,14 @@ function readLines(source: string, args: Record<string, string>) {
   return index < lines.length ? text + '[Continue at line ' + (index + 1) + ']' : text
 }
 
+export class EditFeedback extends Error {}
+
 export function checkSummary(status: number | null, stdout: string, stderr: string) {
   if (status === 0) return JSON.stringify({ status })
   const output = (stdout + '\n' + stderr).trim()
   if (output.length <= 2048) return JSON.stringify({ status, output })
-  const match = /\b(?:error|fail(?:ed)?|assertionerror|expected)\b/i.exec(output)
+  const location = /(?:^|\s)(?:src|e2e)\/[^\s:()]+(?:\(\d+,\d+\)|:\d+(?::\d+)?)/m.exec(output)
+  const match = location ?? /\b(?:error|fail(?:ed)?|assertionerror|expected)\b/i.exec(output)
   const start = Math.max(0, (match?.index ?? 0) - 160)
   const excerpt =
     start >= output.length - 2048
@@ -129,7 +132,21 @@ export function runTool(
     if (!bytes.equals(Buffer.from(source)) || source.includes('\0'))
       throw new Error('Invalid text file')
     const start = source.indexOf(before)
-    if (start < 0 || start !== source.lastIndexOf(before)) throw new Error('Expected one match')
+    if (start < 0)
+      throw new EditFeedback(
+        'Expected one match. No match found. Read the current range and check whitespace.',
+      )
+    const last = source.lastIndexOf(before)
+    if (start !== last) {
+      const line = (offset: number) => source.slice(0, offset).split('\n').length
+      throw new EditFeedback(
+        'Expected one match. Multiple matches from line ' +
+          line(start) +
+          ' to ' +
+          line(last) +
+          '. Include unique surrounding text.',
+      )
+    }
     const result = source.slice(0, start) + after + source.slice(start + before.length)
     if (Buffer.byteLength(result) > maxFileBytes || result.includes('\0') || !result.isWellFormed())
       throw new Error('Invalid replacement')
@@ -137,7 +154,9 @@ export function runTool(
       try {
         JSON.parse(result)
       } catch {
-        throw new Error('Invalid JSON replacement')
+        throw new EditFeedback(
+          'Invalid JSON replacement. Check quotes and commas. No changes written.',
+        )
       }
     }
     writeFileSync(path, result)

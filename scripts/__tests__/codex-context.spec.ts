@@ -60,3 +60,22 @@ it('keeps only successful status and bounds failure details without hiding failu
   expect(result.output).toContain('1 failed')
   expect(result.output.length).toBeLessThanOrEqual(2048)
 })
+
+it('prioritises actionable test and compiler locations over failure banners', () => {
+  for (const location of ['src/cart.ts(23,5)', 'src/cart.spec.ts:31:8']) {
+    const report = JSON.parse(
+      checkSummary(
+        1,
+        'Failed suite\n' +
+          'noise\n'.repeat(800) +
+          location +
+          ' unexpected total\n' +
+          'noise\n'.repeat(800),
+        '1 failed',
+      ),
+    )
+    expect(report.output).toContain(location)
+    expect(report.output).toContain('1 failed')
+    expect(report.output.length).toBeLessThanOrEqual(2048)
+  }
+})

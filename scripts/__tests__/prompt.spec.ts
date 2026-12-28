@@ -100,6 +100,7 @@ it.each(['claude-code', 'codex'])(
     expect(prompt.includes('startLine and endLine')).toBe(agent === 'codex')
     expect(prompt.includes('avoid repeated reads')).toBe(agent === 'codex')
     expect(prompt.includes('replace_text')).toBe(agent === 'codex')
+    expect(prompt.includes('map each criterion')).toBe(agent === 'codex')
     expect(prompt).toContain('reuse tests only when AGENTS.md permits it')
     expect(prompt).toContain('each changed key must be asserted in the affected UI state')
     expect(prompt).toContain('Verify every changed value in both locales')
