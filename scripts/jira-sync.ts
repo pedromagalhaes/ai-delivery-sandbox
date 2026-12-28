@@ -97,7 +97,8 @@ function approval(
   throw new SyncFailure('approval', 'approval_mismatch', 'Unverified Jira revision')
 }
 
-function scenario(input: string, pt: boolean) {
+function scenario(text: string, pt: boolean) {
+  const input = text.split(/[.!?]\s+(?:existing tests|os testes existentes)\b/iu, 1)[0]!
   const checks: string[] = []
   const filters = /filter|filtr/i.test(input)
   const empty =

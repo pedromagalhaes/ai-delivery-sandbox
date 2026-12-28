@@ -222,7 +222,7 @@ it('separates translated empty results from the filter regression check without 
     'Acceptance criteria:',
     '- In src/i18n/en.json set runs.empty to: PRIVATE. Try changing one filter or select Clear filters.',
     '- In src/i18n/pt.json use: Nenhuma execução corresponde a estes filtros. Experimenta alterar um filtro. Para ver todas as execuções, seleciona «Limpar filtros». PRIVATE',
-    '- Keep the button, layout and filtering unchanged. PRIVATE https://example.invalid',
+    '- Keep the existing button, layout and filtering behaviour unchanged. Only change these two strings. Existing tests in src/pages/__tests__/RunsPage.spec.ts exercise the empty state and reset in both languages. PRIVATE https://example.invalid',
   ].join('\n')
   const preview = await syncJira({ ...opts, apply: false })
   expect(writes).toHaveLength(0)
@@ -247,7 +247,7 @@ it('groups identical checks and keeps distinct requirements in Portuguese', asyn
     'Critérios de aceitação:',
     'Limpar filtros PRIVATE',
     'Usar filtros com o teclado',
-    'Repor filtros',
+    'Repor filtros. Os testes existentes cobrem o estado vazio nos dois idiomas.',
     'Em português, confirmar a mensagem sem resultados ao filtrar',
     'PRIVATE',
     'Em inglês, confirmar a tradução no telemóvel',
