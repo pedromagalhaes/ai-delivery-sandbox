@@ -16,11 +16,14 @@ export function isRefusal(line: string) {
   if (records.has(line)) return true
   if (!line.startsWith('{"refused":"budget_reservation",') || line.length > 256) return false
   try {
-    const { requestBytes, toolOutputBytes, inputReserveMicroUsd } = JSON.parse(line)
+    const { requestBytes, toolOutputBytes, inputReserveMicroUsd, reservationShortfallMicroUsd } =
+      JSON.parse(line)
     return (
       [requestBytes, toolOutputBytes, inputReserveMicroUsd].every(
         (n) => Number.isSafeInteger(n) && n >= 0,
       ) &&
+      (reservationShortfallMicroUsd === undefined ||
+        (Number.isSafeInteger(reservationShortfallMicroUsd) && reservationShortfallMicroUsd > 0)) &&
       toolOutputBytes <= requestBytes &&
       line ===
         JSON.stringify({
@@ -30,6 +33,7 @@ export function isRefusal(line: string) {
           toolOutputBytes,
           inputReserveMicroUsd,
           outputTokenCap: 0,
+          reservationShortfallMicroUsd,
         })
     )
   } catch {

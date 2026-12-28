@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 type Item = Record<string, unknown>
 
 function repeating(history: string[]) {
@@ -81,7 +83,8 @@ function sourceRead(call: Item) {
   }
 }
 
-export function deferOldReads(items: Item[], targetBytes: number) {
+export function deferOldReads(items: Item[], targetBytes: number, previous?: ReadonlySet<string>) {
+  if (!targetBytes && !previous?.size) return { input: items, keys: new Set<string>() }
   const reads: number[] = []
   for (const [index, item] of items.entries()) {
     const call = items[index - 1]
@@ -97,16 +100,20 @@ export function deferOldReads(items: Item[], targetBytes: number) {
   }
   const input = items.slice()
   let saved = 0
-  let count = 0
+  const keys = new Set<string>()
   for (const index of reads.slice(0, -2)) {
+    if (!previous && saved >= targetBytes) break
     const item = items[index]!
     const output = '[Earlier source omitted for budget. Read the range again if needed.]'
     const bytes = Buffer.byteLength(JSON.stringify(item.output))
-    if (bytes < 1024) continue
+    if (bytes < 512) continue
+    const key = createHash('sha256')
+      .update(JSON.stringify([items[index - 1], item]))
+      .digest('hex')
+    if (saved >= targetBytes && !previous?.has(key)) continue
+    keys.add(key)
     input[index] = { ...item, output }
     saved += bytes - Buffer.byteLength(JSON.stringify(output))
-    count++
-    if (saved >= targetBytes) break
   }
-  return { input, count }
+  return { input, keys }
 }
