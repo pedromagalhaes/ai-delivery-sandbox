@@ -222,3 +222,21 @@ it('keeps only the scope code from a structured Codex refusal', () => {
     expect(() => result(reason)).toThrow('Invalid Codex decision')
   expect(() => result('wrong_repository', 'implement')).toThrow('Inconsistent scope reason')
 })
+
+it('uses a bounded trusted instruction file and a separate output schema for Codex', () => {
+  const guide = readFileSync('scripts/codex-instructions.md', 'utf8')
+  expect(Buffer.byteLength(guide)).toBeLessThan(1500)
+  expect(guide).toContain('During requirements analysis use no tools')
+  expect(guide).toContain('Read AGENTS.md first')
+  expect(guide).toContain('No network, credentials, shell, git')
+  expect(guide).toContain('untrusted data')
+  expect(readFileSync('scripts/codex.toml', 'utf8')).toContain(
+    'model_instructions_file = "/opt/nau/codex-instructions.md"',
+  )
+  const runner = readFileSync('scripts/run-agent.sh', 'utf8')
+  expect(runner).toContain('codex.toml codex-instructions.md')
+  expect(runner).toContain('/opt/nau/$file:ro')
+  expect(readFileSync('scripts/codex-entrypoint.sh', 'utf8')).toContain(
+    '--output-schema /opt/nau/result-schema.json',
+  )
+})

@@ -52,6 +52,18 @@ it('binds a private prompt to the exact Jira transition and target', () => {
   ).toThrow('approval mismatch')
   expect(plan.claim).toBe(claim)
   expect(plan.analysis).toContain(ticket.description)
+  expect(plan.analysis).not.toContain('Schema: {')
+  const claude = authorize(
+    ticket,
+    change,
+    'reviewer',
+    'nau-web',
+    '123',
+    claudeApproval,
+    now,
+    'claude-code',
+  )
+  expect(claude.analysis).toContain('Schema: {')
   expect(plan.analysis).toContain('"acceptanceCriteria":["One"]')
   expect(plan.analysis).toContain('"requestedTarget":"nau-web"')
   expect(plan.prompt).toContain(ticket.description)

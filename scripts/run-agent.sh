@@ -45,7 +45,7 @@ case "${AGENT_PROFILE:?}" in
     KEY_NAME=OPENAI_API_KEY
     ENTRY=/opt/nau/codex-entrypoint.sh
     OPTIONS=(--env CODEX_DISABLE_UPDATE_CHECK=1)
-    for file in codex-entrypoint.sh codex.toml codex-tools.ts workspace-tools.ts; do
+    for file in codex-entrypoint.sh codex.toml codex-instructions.md codex-tools.ts workspace-tools.ts; do
       OPTIONS+=(--volume "$TRUSTED/scripts/$file:/opt/nau/$file:ro")
     done
     ;;

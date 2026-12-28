@@ -81,6 +81,11 @@ Deploy the site's snapshot allowlist before producing the first Codex record.
 
 ### Codex context and final response
 
+The pinned CLI reads a [short delivery guide](../scripts/codex-instructions.md)
+mounted read-only by the controller. Both phases receive a separate output
+schema. The analysis prompt includes the schema inline only for Claude Code.
+The guide cannot grant tools or change the controller's checks.
+
 The proxy validates the full input before reducing history. It drops encrypted
 reasoning immediately before older completed tool pairs, keeping the latest
 two pairs intact except for duplicate read results. For identical read or list
@@ -97,7 +102,24 @@ of a two- or three-step cycle. It stops after that response. Existing gates
 and mandatory checks still apply. Diagnostics include only counts, sizes and
 fixed reason codes for these decisions.
 
+### Offline working-turn simulation
+
+Run `node scripts/codex-budget.ts 45000 82000` from the engine directory.
+The arguments are the serialized working request size in UTF-8 bytes after
+compaction and the remaining budget in whole micro-USD rounded down.
+Use the working request before final instructions are appended. The command
+uses the proxy's reservation formula without sending requests. A zero
+`workingTokenCap` means the working turn does not fit at this size.
+It does not simulate agent choices, additional compaction or the first
+request before any tool calls.
+
 ### Codex proxy diagnostics
+
+Successful usage records report `inputTokens`, `cachedInputTokens` (included
+in input, zero if absent) and `outputTokens`. Compare `reservedInputTokens`
+with `inputTokens` to evaluate the local allowance. Serialized bytes cannot
+give an exact model token count. Cache discounts apply only after usage is
+confirmed. No token IDs, prompts or tool outputs are logged.
 
 When a provider call fails, the proxy stops and logs the request number,
 `httpStatus` and a fixed `category`. A null status means no HTTP response
