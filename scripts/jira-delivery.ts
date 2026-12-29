@@ -81,7 +81,7 @@ export function authorize(
   }
   return {
     plan,
-    analysis: manual ? '' : analysisPrompt(deliveryTicket(ticket)),
+    analysis: manual ? '' : analysisPrompt(deliveryTicket(ticket), agent),
     prompt: manual ? '' : buildPrompt(deliveryTicket(ticket), agent),
     claim: 'approvals/' + ticket.key + '-' + change.id + '.json',
   }

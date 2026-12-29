@@ -266,6 +266,11 @@ it.each([true, false])(
         complete
           ? {
               request: 1,
+              inputTokens: 1000,
+              outputTokens: 100,
+              cachedInputTokens: 100,
+              reservedInputTokens:
+                Buffer.byteLength(String(request.mock.calls[0]![1]!.body)) + 4096,
               requestBytes: byteCount,
               toolOutputBytes: 0,
               outputTokenCap: 8192,

@@ -1,3 +1,4 @@
+model_instructions_file = "/opt/nau/codex-instructions.md"
 model_provider = "nau"
 approval_policy = "never"
 sandbox_mode = "read-only"

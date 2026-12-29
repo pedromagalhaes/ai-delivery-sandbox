@@ -1,3 +1,4 @@
+import { inputReserve, reservedInputTokens, workingBudget } from './codex-budget.ts'
 import { refusals } from './codex-refusals.ts'
 import { createServer } from 'node:http'
 import { agentProfile, codexModel } from './agent-profiles.ts'
@@ -9,7 +10,7 @@ const { inputPrice, cachedPrice, outputPrice } = codexModel.usdPerMillion
 const million = 1_000_000
 
 export function codexReservation(body: string, outputTokens: number) {
-  return ((Buffer.byteLength(body) + 4096) * inputPrice + outputTokens * outputPrice) / million
+  return (inputReserve(Buffer.byteLength(body)) + outputTokens * outputPrice) / million
 }
 
 function validItem(item: Record<string, unknown>) {
@@ -103,34 +104,31 @@ function prepareRequest(body: string, remaining: number, previous?: ReadonlySet<
   const serialize = (limit = 8192) => JSON.stringify({ ...request, max_output_tokens: limit })
   const size = () => Buffer.byteLength(serialize())
   const available = remaining * million
-  const reserve = (bytes: number) => (bytes + 4096) * inputPrice
   const retained = deferOldReads(context.items, 0, previous)
   request.input = retained.input
   let deferred = retained.keys
   const initial = size()
   // Stateless callers cannot guarantee that omitted reads stay out of the next request.
-  const next = (bytes: number) => reserve((previous ? bytes : initial) + 16384) + 2048 * outputPrice
-  const room = (bytes: number) => available - reserve(bytes) - next(bytes)
-  let workingCap = Math.floor(room(initial) / outputPrice)
+  const budget = (bytes: number) => workingBudget(bytes, available, previous ? bytes : initial)
+  let working = budget(initial)
   let shortfall = 0
-  if (!context.stalled && context.calls > 0 && workingCap < 1024) {
+  if (!context.stalled && context.calls > 0 && working.cap < 1024) {
     const target = Math.ceil(
-      (4096 * outputPrice - room(initial)) / (inputPrice * (previous ? 2 : 1)),
+      (4096 * outputPrice - working.room) / (inputPrice * (previous ? 2 : 1)),
     )
     const candidate = deferOldReads(retained.input, target)
     request.input = candidate.input
-    const candidateRoom = room(size())
-    const cap = Math.floor(candidateRoom / outputPrice)
-    if (cap >= 1024) {
-      workingCap = cap
+    const reduced = budget(size())
+    if (reduced.cap >= 1024) {
+      working = reduced
       deferred = new Set([...deferred, ...candidate.keys])
     } else {
-      shortfall = Math.ceil(1024 * outputPrice - candidateRoom)
+      shortfall = reduced.gap
       request.input = retained.input
     }
   }
-  const nextReserveMicroUsd = Math.ceil(next(size()))
-  const finish = context.stalled || (context.calls > 0 && workingCap < 1024)
+  const nextReserveMicroUsd = Math.ceil(working.next)
+  const finish = context.stalled || (context.calls > 0 && working.cap < 1024)
   if (finish) {
     Object.assign(request, {
       tool_choice: 'none',
@@ -140,10 +138,10 @@ function prepareRequest(body: string, remaining: number, previous?: ReadonlySet<
     })
   }
   const bytes = size()
-  const reserved = reserve(bytes)
+  const reserved = inputReserve(bytes)
   const limit = Math.min(
     8192,
-    !finish && context.calls > 0 ? workingCap : Math.floor((available - reserved) / outputPrice),
+    !finish && context.calls > 0 ? working.cap : Math.floor((available - reserved) / outputPrice),
   )
   const metrics = {
     requestBytes: bytes,
@@ -208,7 +206,13 @@ export class StreamFailure extends Error {
 }
 
 export function codexCost(stream: string) {
-  let cost: number | undefined
+  return codexUsage(stream).usd
+}
+
+function codexUsage(stream: string) {
+  let result:
+    | { usd: number; inputTokens: number; cachedInputTokens: number; outputTokens: number }
+    | undefined
   let eventName = ''
   for (const line of stream.split('\n')) {
     if (!line.trim()) eventName = ''
@@ -227,16 +231,18 @@ export function codexCost(stream: string) {
     const output = usage?.output_tokens
     const cached = usage?.input_tokens_details?.cached_tokens ?? 0
     if (
-      cost !== undefined ||
+      result !== undefined ||
       ![input, output, cached].every((n) => Number.isSafeInteger(n) && n >= 0) ||
       cached > input ||
       input + output === 0
     )
       throw new Error('Missing final usage')
-    cost = ((input - cached) * inputPrice + cached * cachedPrice + output * outputPrice) / million
+    const usd =
+      ((input - cached) * inputPrice + cached * cachedPrice + output * outputPrice) / million
+    result = { usd, inputTokens: input, cachedInputTokens: cached, outputTokens: output }
   }
-  if (cost === undefined) throw new Error('Missing final usage')
-  return cost
+  if (!result) throw new Error('Missing final usage')
+  return result
 }
 
 export function httpCategory(status: number) {
@@ -358,11 +364,19 @@ export function createCodexProxy({
       }
       const stream = Buffer.concat(parts)
       category = 'invalid_usage'
-      const usd = codexCost(stream.toString('utf8'))
+      const usage = codexUsage(stream.toString('utf8'))
       category = 'proxy_error'
       deferred = nextDeferred
-      spent += usd
-      log({ model, request: served, usd, spentUsd: spent, ...metrics, ...diagnostics })
+      spent += usage.usd
+      log({
+        model,
+        request: served,
+        ...usage,
+        reservedInputTokens: reservedInputTokens(metrics.requestBytes),
+        spentUsd: spent,
+        ...metrics,
+        ...diagnostics,
+      })
       if (finish) stopped = true
       if (spent > maxUsd) return refuse('budget_limit')
       res.writeHead(200, { 'content-type': 'text/event-stream' })
