@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { baselineExpiry } from './baseline.ts'
 import { readController } from './controller.ts'
 import { parsePlatform, platform as installed } from './platform.ts'
 import { approvalValue, agentProfile } from './agent-profiles.ts'
@@ -72,7 +73,13 @@ export async function startDelivery(args: string[], runCommand = command) {
       throw new Error('Unexpected operator or controller revision')
   }
   const get = (path: string) => JSON.parse(gh('api', actions + '/' + path))
-  const execute = async (workflow: string, fields: string[], minutes: number) => {
+  const execute = async (
+    workflow: string,
+    fields: string[],
+    minutes: number,
+    expiresAt?: number,
+  ) => {
+    if (expiresAt && Date.now() >= expiresAt) throw new Error('Approval expired before dispatch')
     const link = gh(
       'workflow',
       'run',
@@ -90,6 +97,8 @@ export async function startDelivery(args: string[], runCommand = command) {
       throw new Error('Unknown dispatch result. Check Actions before retrying.')
     console.log(link)
     const deadline = Date.now() + minutes * 60000
+    let started = false
+    let announced = false
     while (Date.now() < deadline) {
       const run = get('runs/' + id)
       if (
@@ -106,6 +115,27 @@ export async function startDelivery(args: string[], runCommand = command) {
       if (run.status === 'completed') {
         if (run.conclusion !== 'success') throw new Error(workflow + ' failed')
         return id
+      }
+      if (expiresAt && !started) {
+        const remaining = expiresAt - Date.now()
+        if (run.status === 'in_progress') {
+          started = true
+          console.log('Delivery started. Jira approval will be checked before spending.')
+        } else if (remaining <= 0) {
+          const jobs = get('runs/' + id + '/attempts/1/jobs')
+          if (run.status === 'queued' && jobs.total_count === 0 && jobs.jobs?.length === 0)
+            throw new Error(
+              'Approval expired in the Actions queue. No jobs observed. Check the run before retrying.',
+            )
+          started = true
+          console.log('Approval deadline reached. Waiting for the delivery outcome.')
+        } else if (!announced) {
+          console.log(
+            'Waiting for delivery to start. Approval seconds left:',
+            Math.floor(remaining / 1000),
+          )
+          announced = true
+        }
       }
       await delay(5000)
     }
@@ -141,11 +171,12 @@ export async function startDelivery(args: string[], runCommand = command) {
     targetSha
   if (
     !/^[a-f0-9]{40}$/.test(targetSha) ||
-    jobs.jobs.filter((job: { name: string }) => job.name === expected).length !== 1 ||
     !jobs.jobs.every((job: { conclusion: string }) => job.conclusion === 'success')
   )
     throw new Error('Unverified baseline')
   verify()
+  const expiresAt = baselineExpiry(jobs.jobs, expected)
+  console.log('Jira approval expires at', new Date(expiresAt).toISOString())
   const value = approvalValue(key, change, target, 'codex')
   gh('api', '-X', 'POST', actions + '/variables', '-f', 'name=' + variable, '-f', 'value=' + value)
   try {
@@ -160,9 +191,16 @@ export async function startDelivery(args: string[], runCommand = command) {
         'change_id=' + change,
       ],
       60,
+      expiresAt,
     )
   } finally {
-    if (gh('variable', 'get', variable, '-R', repo) === value)
+    const names: { name: string }[] = JSON.parse(
+      gh('variable', 'list', '-R', repo, '--json', 'name'),
+    )
+    if (
+      names.some((item) => item.name === variable) &&
+      gh('variable', 'get', variable, '-R', repo) === value
+    )
       gh('variable', 'delete', variable, '-R', repo)
   }
 }

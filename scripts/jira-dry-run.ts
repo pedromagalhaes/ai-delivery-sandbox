@@ -3,6 +3,8 @@ import { platform } from './platform.ts'
 import { matchesApprovalStatus, validKey, type latestJiraChange } from './jira.ts'
 import { buildPrompt } from './prompt.ts'
 
+export const approvalWindowMs = 15 * 60_000
+
 type Change = Awaited<ReturnType<typeof latestJiraChange>>
 
 export function approvalMarker(ticket: JiraIssue, change: Change, approver: string, now: number) {
@@ -14,7 +16,7 @@ export function approvalMarker(ticket: JiraIssue, change: Change, approver: stri
   ) {
     throw new Error('Jira approval does not match the current revision')
   }
-  if (created > now || now - created > 15 * 60_000) throw new Error('Stale Jira transition')
+  if (created > now || now - created > approvalWindowMs) throw new Error('Stale Jira transition')
   if (!validKey(ticket.key) || !/^\d+$/.test(change.id)) {
     throw new Error('Invalid Jira transition identity')
   }
@@ -36,6 +38,7 @@ export async function prepareTransition(
   return {
     outcome: 'prepared',
     marker,
+    expiresAt: Date.parse(change.created) + approvalWindowMs,
     target: ticket.requestedTarget,
     prompt: buildPrompt(deliveryTicket(ticket)),
   } as const

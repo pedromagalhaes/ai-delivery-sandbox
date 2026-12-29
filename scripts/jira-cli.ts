@@ -50,6 +50,7 @@ if (JIRA_MODE === 'transition') {
         process.env.GITHUB_OUTPUT,
         [
           'marker=' + result.marker,
+          'expires_at=' + result.expiresAt,
           'target=' + target.name,
           'repository=' + target.repository,
           'sha=' + target.sha,

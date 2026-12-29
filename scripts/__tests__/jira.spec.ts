@@ -267,6 +267,7 @@ it('prepares the Jira request through the delivery prompt without inventing an i
   expect(result.prompt).toContain('pnpm build-only')
   expect(result.prompt).not.toContain('pnpm verify:dist')
   expect(result.marker).toBe('jira-dry-run-NAU-4-123')
+  expect(result.expiresAt).toBe(Date.parse(change.created) + 900000)
   const payload = JSON.parse(result.prompt.split('<ticket>')[1]!.split('</ticket>')[0]!)
   expect(payload).toEqual({
     source: 'jira',
@@ -434,6 +435,7 @@ it('only outputs trusted target metadata and the receipt for a verified transiti
       'mock-output',
       [
         'marker=jira-dry-run-NAU-4-123',
+        'expires_at=' + (Date.parse(change.created) + 900000),
         'target=nau-web',
         'repository=pedromagalhaes/nau-web',
         'sha=' + sha,
