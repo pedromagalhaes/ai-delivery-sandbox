@@ -88,11 +88,22 @@ The guide cannot grant tools or change the controller's checks.
 
 The proxy validates the full input before reducing history. It drops encrypted
 reasoning immediately before older completed tool pairs, keeping the latest
-two pairs intact except for duplicate read results. For identical read or list
+two pairs intact by default. For identical read or list
 arguments and results it keeps the newest copy. Checks and edits reset this
 deduplication. Messages, tool calls, edits and check results remain available.
 
-The estimate uses the reduced request's UTF-8 bytes plus 4096 tokens at the
+When a working turn no longer fits, the proxy first tries deferring older
+source reads. It targets 4096 output tokens by default. With recent tool
+usage it targets twice the largest of the last three working outputs, bounded
+to 2048–4096. This controls how much source to defer, never the spending cap.
+If the request still does not fit, the stateful proxy can drop one older
+encrypted reasoning item from two adjacent completed read-only exchanges.
+The first must list or read source and the second must read source with at
+least 512 serialized output bytes. It preserves both tool results and the
+latest reasoning item. If the simulated request still fails the minimum,
+the proxy restores the input from before these attempts and closes without tools.
+
+The hard reservation uses the reduced request's UTF-8 bytes plus 4096 tokens at the
 uncached input rate. After a tool exchange, working turns leave room for
 another input with 16 KiB growth and 2048 output tokens. This is a planning
 allowance. Every request is checked again against the actual remaining budget.
@@ -110,6 +121,10 @@ compaction and the remaining budget in whole micro-USD rounded down.
 Use the working request before final instructions are appended. The command
 uses the proxy's reservation formula without sending requests. A zero
 `workingTokenCap` means the working turn does not fit at this size.
+The simulator reports the minimum byte reduction (`bytesToFit`) when both
+inputs shrink together. A null `suggestedBytes` means even a one-byte
+request cannot fit. The proxy also runs this calculation before dispatch,
+reporting the initial gap, candidate size and any additional bytes needed.
 It does not simulate agent choices, additional compaction or the first
 request before any tool calls.
 
@@ -119,7 +134,16 @@ Successful usage records report `inputTokens`, `cachedInputTokens` (included
 in input, zero if absent) and `outputTokens`. Compare `reservedInputTokens`
 with `inputTokens` to evaluate the local allowance. Serialized bytes cannot
 give an exact model token count. Cache discounts apply only after usage is
-confirmed. No token IDs, prompts or tool outputs are logged.
+confirmed. The proxy forecasts input tokens from the upper median of
+the last three working input token-to-byte ratios within the same process.
+It reports null before the first sample. This forecast never authorizes
+spending. The engine includes no model vocabulary or offline tokenizer.
+
+`availableMicroUsd` precedes the request. `requestReserveMicroUsd` includes
+input and the output cap. `nextReserveMicroUsd` is separate planning headroom.
+`chargedMicroUsd` is calculated from reported usage and configured prices.
+Reserves and charges round up for display, while `remainingMicroUsd` rounds
+down. The proxy still accounts from unrounded usage. No token IDs, prompts or tool outputs are logged.
 
 When a provider call fails, the proxy stops and logs the request number,
 `httpStatus` and a fixed `category`. A null status means no HTTP response

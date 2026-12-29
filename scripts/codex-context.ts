@@ -117,3 +117,32 @@ export function deferOldReads(items: Item[], targetBytes: number, previous?: Rea
   }
   return { input, keys }
 }
+
+// Only the older opaque item in two adjacent completed read-only exchanges is optional.
+export function trimReadReasoning(items: Item[]) {
+  const latest = items.at(-2)
+  const output = items.at(-1)?.output
+  if (
+    !latest ||
+    !sourceRead(latest) ||
+    output === undefined ||
+    Buffer.byteLength(JSON.stringify(output)) < 512
+  )
+    return items
+  for (const offset of [-6, -3]) {
+    const reasoning = items.at(offset)
+    const call = items.at(offset + 1)
+    const result = items.at(offset + 2)
+    if (
+      reasoning?.type !== 'reasoning' ||
+      call?.type !== 'function_call' ||
+      (call.name !== 'list' && !sourceRead(call)) ||
+      typeof call.call_id !== 'string' ||
+      !call.call_id ||
+      result?.type !== 'function_call_output' ||
+      result.call_id !== call.call_id
+    )
+      return items
+  }
+  return items.toSpliced(-6, 1)
+}

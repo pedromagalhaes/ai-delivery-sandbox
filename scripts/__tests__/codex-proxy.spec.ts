@@ -1,3 +1,4 @@
+import { trimReadReasoning } from '../codex-context.ts'
 import { isRefusal } from '../codex-refusals.ts'
 import { expect, it, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'
@@ -532,6 +533,82 @@ it.each([
         }),
       )
       expect(JSON.stringify(log.mock.calls)).not.toMatch(/fixture|opaque|AGENTS|recent|xxxxx/)
+    } finally {
+      proxy.close()
+    }
+  },
+)
+
+const recentRead = () => exchange(2, 'read', 'last'.repeat(950), '{"path":"src/page.vue"}')
+
+it('preserves checks, edits, messages and mismatched tool exchanges under pressure', () => {
+  for (const name of ['check', 'write', 'replace_text']) {
+    const input = [...exchange(1, name), ...recentRead()]
+    expect(trimReadReasoning(input)).toBe(input)
+    const reversed = [...exchange(1, 'list'), ...exchange(2, name)]
+    expect(trimReadReasoning(reversed)).toBe(reversed)
+  }
+  const protectedRead = [...exchange(1, 'read', 'rules', '{"path":"AGENTS.md"}'), ...recentRead()]
+  expect(trimReadReasoning(protectedRead)).toBe(protectedRead)
+  const interrupted = [...exchange(1, 'list'), ...body.input, ...recentRead()]
+  expect(trimReadReasoning(interrupted)).toBe(interrupted)
+  const mismatch = [...exchange(1, 'list'), ...recentRead()]
+  mismatch[2]!.call_id = 'wrong'
+  expect(trimReadReasoning(mismatch)).toBe(mismatch)
+})
+
+it.each([31868, 40000])(
+  'simulates a tight working turn at %i bytes before calling the provider',
+  async (bytes) => {
+    const raw = JSON.parse(history(exchange(1, 'list', 'first'), recentRead()))
+    raw.instructions = ''
+    raw.instructions = 'x'.repeat(bytes - Buffer.byteLength(codexRequest(JSON.stringify(raw), 1)))
+    const original = JSON.parse(codexRequest(JSON.stringify(raw), 1))
+    const request = vi.fn<typeof fetch>().mockImplementation(async () => new Response(event))
+    const log = vi.fn<(event: Record<string, unknown>) => void>()
+    const proxy = createCodexProxy({
+      apiKey: 'fixture',
+      maxUsd: 0.0767662,
+      maxRequests: 2,
+      request,
+      log,
+    })
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+    try {
+      const url = 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port + '/v1/responses'
+      const post = async () => {
+        const res = await fetch(url, { method: 'POST', body: JSON.stringify(raw) })
+        await res.text()
+        return res.status
+      }
+      expect(await post()).toBe(200)
+      const sent = JSON.parse(String(request.mock.calls[0]![1]!.body))
+      const recovered = bytes === 31868
+      expect(sent.tool_choice).toBe(recovered ? undefined : 'none')
+      expect(sent.input).toEqual(recovered ? original.input.toSpliced(1, 1) : original.input)
+      const stats = log.mock.calls[0]![0]
+      expect(stats).toMatchObject({
+        trimmedReadReasoning: recovered,
+        estimatedInputTokens: null,
+        availableMicroUsd: 76766,
+        finalReason: recovered ? 'none' : 'budget',
+      })
+      const sentBytes = Buffer.byteLength(JSON.stringify(sent))
+      const headroom = recovered ? (sentBytes + 4096 + 16384) * 0.75 + 2048 * 4.5 : 0
+      expect(
+        (sentBytes + 4096) * 0.75 + sent.max_output_tokens * 4.5 + headroom,
+      ).toBeLessThanOrEqual(76766.2)
+      expect(stats.requestReserveMicroUsd).toBe(
+        Math.ceil((sentBytes + 4096) * 0.75 + sent.max_output_tokens * 4.5),
+      )
+      expect(stats.initialWorkingGapMicroUsd).toBe(recovered ? 3292 : 15490)
+      expect(stats.plannedWorkingBytes).toBe(bytes - 4845)
+      expect(stats.chargedMicroUsd).toBe(Math.ceil(codexCost(event) * 1e6))
+      expect(stats.remainingMicroUsd).toBe(Math.floor((0.0767662 - codexCost(event)) * 1e6))
+      expect(await post()).toBe(recovered ? 200 : 429)
+      expect(request).toHaveBeenCalledTimes(recovered ? 2 : 1)
+      expect(log.mock.calls.at(-1)![0].estimatedInputTokens).toBe(recovered ? 1000 : null)
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/fixture|opaque|first|last|xxxxx/)
     } finally {
       proxy.close()
     }

@@ -1,9 +1,16 @@
-import { inputReserve, reservedInputTokens, workingBudget } from './codex-budget.ts'
+import {
+  type UsageSample,
+  forecastInput,
+  compactionGoal,
+  inputReserve,
+  reservedInputTokens,
+  workingBudget,
+} from './codex-budget.ts'
 import { refusals } from './codex-refusals.ts'
 import { createServer } from 'node:http'
 import { agentProfile, codexModel } from './agent-profiles.ts'
 import { tools } from './workspace-tools.ts'
-import { compactHistory, deferOldReads } from './codex-context.ts'
+import { compactHistory, deferOldReads, trimReadReasoning } from './codex-context.ts'
 
 const model = agentProfile('codex').model
 const { inputPrice, cachedPrice, outputPrice } = codexModel.usdPerMillion
@@ -58,7 +65,12 @@ export function codexRequest(body: string, remaining: number) {
   return prepareRequest(body, remaining).body
 }
 
-function prepareRequest(body: string, remaining: number, previous?: ReadonlySet<string>) {
+function prepareRequest(
+  body: string,
+  remaining: number,
+  previous?: ReadonlySet<string>,
+  samples: UsageSample[] = [],
+) {
   const data = JSON.parse(body)
   if (
     data.model !== model ||
@@ -111,19 +123,31 @@ function prepareRequest(body: string, remaining: number, previous?: ReadonlySet<
   // Stateless callers cannot guarantee that omitted reads stay out of the next request.
   const budget = (bytes: number) => workingBudget(bytes, available, previous ? bytes : initial)
   let working = budget(initial)
+  const initialGap = working.gap
+  let plannedBytes = initial
+  let trimmed = false
   let shortfall = 0
+  let additionalBytesNeeded = 0
   if (!context.stalled && context.calls > 0 && working.cap < 1024) {
     const target = Math.ceil(
-      (4096 * outputPrice - working.room) / (inputPrice * (previous ? 2 : 1)),
+      (compactionGoal(samples) * outputPrice - working.room) / (inputPrice * (previous ? 2 : 1)),
     )
     const candidate = deferOldReads(retained.input, target)
     request.input = candidate.input
-    const reduced = budget(size())
+    plannedBytes = size()
+    let reduced = budget(plannedBytes)
+    if (previous && reduced.cap < 1024) {
+      request.input = trimReadReasoning(candidate.input)
+      plannedBytes = size()
+      reduced = budget(plannedBytes)
+      trimmed = reduced.cap >= 1024 && request.input !== candidate.input
+    }
     if (reduced.cap >= 1024) {
       working = reduced
       deferred = new Set([...deferred, ...candidate.keys])
     } else {
       shortfall = reduced.gap
+      additionalBytesNeeded = reduced.bytesToFit
       request.input = retained.input
     }
   }
@@ -168,13 +192,16 @@ function prepareRequest(body: string, remaining: number, previous?: ReadonlySet<
     finish,
     diagnostics: context.calls
       ? {
+          initialWorkingGapMicroUsd: initialGap,
+          plannedWorkingBytes: plannedBytes,
+          trimmedReadReasoning: trimmed,
           removedBytes:
             Buffer.byteLength(JSON.stringify(data.input)) -
             Buffer.byteLength(JSON.stringify(request.input)),
           deferredReads: deferred.size,
           retainedReads: retained.keys.size,
           ...(!finish && { nextReserveMicroUsd }),
-          ...(shortfall && { workingShortfallMicroUsd: shortfall }),
+          ...(shortfall && { workingShortfallMicroUsd: shortfall, additionalBytesNeeded }),
           repeatedReads: context.duplicates,
           finalReason: context.stalled ? 'no_progress' : finish ? 'budget' : 'none',
         }
@@ -290,6 +317,7 @@ export function createCodexProxy({
   )
     throw new Error('Invalid proxy limits')
   let deferred = new Set<string>()
+  const samples: UsageSample[] = []
   let spent = 0
   let served = 0
   const reported = new Set<string>()
@@ -333,7 +361,9 @@ export function createCodexProxy({
         finish,
         diagnostics,
         deferred: nextDeferred,
-      } = prepareRequest(Buffer.concat(chunks).toString('utf8'), maxUsd - spent, deferred)
+      } = prepareRequest(Buffer.concat(chunks).toString('utf8'), maxUsd - spent, deferred, samples)
+      const estimatedInputTokens = forecastInput(metrics.requestBytes, samples)
+      const availableMicroUsd = Math.floor((maxUsd - spent) * million)
       timeout = AbortSignal.timeout(180000)
       sent = true
       served++
@@ -368,11 +398,26 @@ export function createCodexProxy({
       category = 'proxy_error'
       deferred = nextDeferred
       spent += usage.usd
+      if (metrics.toolOutputBytes > 0 && !finish) {
+        samples.push({
+          bytes: metrics.requestBytes,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+        })
+        if (samples.length > 3) samples.shift()
+      }
       log({
         model,
         request: served,
         ...usage,
         reservedInputTokens: reservedInputTokens(metrics.requestBytes),
+        estimatedInputTokens,
+        availableMicroUsd,
+        requestReserveMicroUsd: Math.ceil(
+          inputReserve(metrics.requestBytes) + metrics.outputTokenCap * outputPrice,
+        ),
+        chargedMicroUsd: Math.ceil(usage.usd * million),
+        remainingMicroUsd: Math.max(0, Math.floor((maxUsd - spent) * million)),
         spentUsd: spent,
         ...metrics,
         ...diagnostics,
