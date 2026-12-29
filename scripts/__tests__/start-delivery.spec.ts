@@ -1,6 +1,9 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { it, expect, vi } from 'vitest'
 import { startDelivery } from '../start-delivery.ts'
 import { platform } from '../platform.ts'
+
+vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn<typeof delay>() }))
 
 const args = [
   'NAU-99',
@@ -22,6 +25,8 @@ function fixture(problem = '') {
         '/actions/runs/' +
         (fields[0] === 'jira-intake.yml' ? 1 : 2)
       )
+    if (cmd === 'variable' && path === 'list')
+      return JSON.stringify(problem === 'removed' ? [] : [{ name: 'JIRA_DELIVERY_APPROVAL' }])
     if (cmd === 'variable') return problem === 'replaced' ? 'other' : binding
     if (path === 'user') return problem === 'actor' ? 'other' : platform.operator
     if (path?.includes('/commits/')) return sha
@@ -42,7 +47,9 @@ function fixture(problem = '') {
               'Check target baseline ' +
               marker +
               ' nau-web ' +
-              (problem === 'target' ? 'b'.repeat(40) : sha),
+              (problem === 'target' ? 'b'.repeat(40) : sha) +
+              ' expires ' +
+              (Date.now() + (problem === 'stale' ? -1 : 600000)),
             conclusion: problem === 'skipped' ? 'skipped' : 'success',
           },
         ],
@@ -58,7 +65,10 @@ function fixture(problem = '') {
       run_attempt: problem === 'retry' ? 2 : 1,
       path: '.github/workflows/' + (intake ? 'jira-intake.yml' : 'jira-delivery.yml'),
       status: 'completed',
-      conclusion: problem === (intake ? 'intake' : 'delivery') ? 'failure' : 'success',
+      conclusion:
+        (!intake && problem === 'removed') || problem === (intake ? 'intake' : 'delivery')
+          ? 'failure'
+          : 'success',
     })
   })
 }
@@ -139,4 +149,54 @@ it.each(['', 'NAU / ', 'Other / '])(
       read.mockRestore()
     }
   },
+)
+
+it('never creates an authorization after the transition has expired', async () => {
+  const cmd = fixture('stale')
+  await expect(startDelivery(args, cmd)).rejects.toThrow('Expired')
+  expect(cmd.mock.calls.flat()).not.toContain('POST')
+  expect(cmd.mock.calls.flat()).not.toContain('jira-delivery.yml')
+})
+
+it('preserves the original failure when the authorization was already removed', async () => {
+  const cmd = fixture('removed')
+  await expect(startDelivery(args, cmd)).rejects.toThrow('delivery.yml failed')
+  expect(cmd.mock.calls.flat()).not.toContain('delete')
+})
+
+it.each(['queued', 'in_progress', 'created'])(
+  'handles expiry during %s without redispatch',
+  async (state) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1800000000000)
+    const base = fixture()
+    let polls = 0
+    try {
+      const cmd = (...parts: string[]) => {
+        const result = base(...parts)
+        if (parts[2]?.endsWith('/runs/2') && polls++ === 0) {
+          clock.mockReturnValue(1800000600001)
+          return JSON.stringify({
+            ...JSON.parse(result),
+            status: state === 'created' ? 'queued' : state,
+          })
+        }
+        if (parts[2]?.endsWith('/runs/2/attempts/1/jobs'))
+          return JSON.stringify(
+            state === 'created' ? { total_count: 1, jobs: [{}] } : { total_count: 0, jobs: [] },
+          )
+        return result
+      }
+      const failure = await startDelivery(args, cmd).catch((error: Error) => error.message)
+      expect(failure).toEqual(
+        state === 'queued'
+          ? 'Approval expired in the Actions queue. No jobs observed. Check the run before retrying.'
+          : undefined,
+      )
+      expect(base.mock.calls.filter((c) => c.includes('jira-delivery.yml'))).toHaveLength(1)
+      expect(base.mock.calls.at(-1)).toContain('delete')
+    } finally {
+      clock.mockRestore()
+    }
+  },
+  10000,
 )

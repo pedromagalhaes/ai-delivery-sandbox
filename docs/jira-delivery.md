@@ -94,6 +94,18 @@ overwriting an existing one and dispatches once. The existing workflow still
 checks the actor, revision, 15-minute window and single-use claim. Jira alone
 cannot trigger spending. No workflow permissions change.
 
+The baseline job name carries the original Jira deadline in Unix milliseconds.
+Both the launcher and the delivery workflow check it against the pinned target
+and transition. Update intake, delivery and the launcher together. Older
+receipts without a deadline cannot start a delivery.
+
+If validation finishes too late, the launcher stops before dispatch. If the
+deadline passes while Actions still reports a queued delivery with zero jobs,
+the launcher stops waiting and removes its matching authorization. The run
+may still appear in Actions. Check its final status before requesting a fresh
+human transition. No automatic retry occurs. Once jobs appear, the workflow
+enforces the original start and publication windows.
+
 The command waits for delivery and removes its matching authorization on exit
 from the delivery step. If interrupted or a network request fails, inspect the
 run and approval variable before retrying. Never reuse a claimed approval.

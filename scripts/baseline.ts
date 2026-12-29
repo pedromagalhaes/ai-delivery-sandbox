@@ -1,8 +1,29 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { approvalWindowMs } from './jira-dry-run.ts'
 import { platform } from './platform.ts'
 import { validKey } from './jira.ts'
 
 type Request = { key: string; change: string; target: string; sha: string; controller: string }
+
+type Job = { name: string; conclusion: string }
+
+export function baselineExpiry(jobs: Job[], name: string, now = Date.now()) {
+  const prefix = name + ' expires '
+  const matches = jobs.filter((job) => job.name.startsWith(prefix))
+  const job = matches[0]
+  const stamp = job?.name.slice(prefix.length)
+  if (
+    matches.length !== 1 ||
+    job?.conclusion !== 'success' ||
+    !stamp ||
+    !/^[1-9]\d{12}$/.test(stamp)
+  )
+    throw new Error('Unverified baseline')
+  const expiry = Number(stamp)
+  if (expiry <= now || expiry > now + approvalWindowMs)
+    throw new Error('Expired or invalid baseline approval. A fresh Jira transition is required.')
+  return expiry
+}
 
 export async function awaitBaseline(request: Request, token: string) {
   const { key, change, target, sha, controller } = request
@@ -48,9 +69,7 @@ export async function awaitBaseline(request: Request, token: string) {
     if (run.status === 'completed') {
       if (run.conclusion !== 'success') throw new Error('Intake failed')
       const result = await get(`runs/${id}/attempts/1/jobs`)
-      const jobs = result.jobs.filter((job: { name: string }) => job.name === name)
-      if (jobs.length !== 1 || jobs[0].conclusion !== 'success')
-        throw new Error('Missing successful baseline for this revision')
+      baselineExpiry(result.jobs, name)
       return
     }
     await delay(10000)

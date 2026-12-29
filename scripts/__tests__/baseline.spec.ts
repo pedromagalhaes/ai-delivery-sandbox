@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
-import { awaitBaseline } from '../baseline.ts'
+import { awaitBaseline, baselineExpiry } from '../baseline.ts'
 import { platform } from '../platform.ts'
 import { readFileSync } from 'node:fs'
 
@@ -28,7 +28,13 @@ const run = {
   conclusion: 'success',
 }
 const job = {
-  name: 'Check target baseline ' + marker + ' nau-web ' + request.sha,
+  name:
+    'Check target baseline ' +
+    marker +
+    ' nau-web ' +
+    request.sha +
+    ' expires ' +
+    (Date.now() + 600000),
   conclusion: 'success',
 }
 function mock(...responses: unknown[]) {
@@ -89,7 +95,7 @@ it('passes the pinned identity between workflows and keeps all browser tests', (
   const intake = readFileSync('.github/workflows/jira-intake.yml', 'utf8')
   const delivery = readFileSync('.github/workflows/jira-delivery.yml', 'utf8')
   expect(intake).toContain(
-    'Check target baseline ${{ needs.intake.outputs.marker }} ${{ needs.intake.outputs.target }} ${{ needs.intake.outputs.sha }}',
+    'Check target baseline ${{ needs.intake.outputs.marker }} ${{ needs.intake.outputs.target }} ${{ needs.intake.outputs.sha }} expires ${{ needs.intake.outputs.expires_at }}',
   )
   expect(delivery).toContain('DELIVERY_MODE: ${{ inputs.mode }}')
   for (const workflow of [intake, delivery])
@@ -116,5 +122,14 @@ it('requires the exact reusable intake job name in a controller run', async () =
     await awaitBaseline(request, 'mock')
   } finally {
     vi.unstubAllEnvs()
+  }
+})
+
+it('rejects missing, stale, malformed and extended deadlines', () => {
+  const now = 1800000000000
+  for (const suffix of ['', ' expires abc', ' expires ' + now, ' expires ' + (now + 900001)]) {
+    expect(() => baselineExpiry([{ ...job, name: 'expected' + suffix }], 'expected', now)).toThrow(
+      'baseline',
+    )
   }
 })

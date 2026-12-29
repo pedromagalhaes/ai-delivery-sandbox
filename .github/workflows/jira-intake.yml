@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       repository: ${{ steps.intake.outputs.repository }}
+      expires_at: ${{ steps.intake.outputs.expires_at }}
       marker: ${{ steps.intake.outputs.marker }}
       target: ${{ steps.intake.outputs.target }}
       sha: ${{ steps.intake.outputs.sha }}
@@ -108,7 +109,7 @@ jobs:
           retention-days: 1
 
   checks:
-    name: Check target baseline ${{ needs.intake.outputs.marker }} ${{ needs.intake.outputs.target }} ${{ needs.intake.outputs.sha }}
+    name: Check target baseline ${{ needs.intake.outputs.marker }} ${{ needs.intake.outputs.target }} ${{ needs.intake.outputs.sha }} expires ${{ needs.intake.outputs.expires_at }}
     needs: intake
     if: inputs.mode == 'transition' && needs.intake.outputs.sha != ''
     permissions:
