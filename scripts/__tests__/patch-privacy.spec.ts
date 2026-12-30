@@ -67,7 +67,13 @@ it('classifies the collected index without printing generated text', () => {
       ['// Content-Security-Policy ' + marker, 'R3'],
     ] as const) {
       writeFileSync(file, content)
-      git('add', 'src/utils/example.ts')
+      const collected = execFileSync(
+        'bash',
+        [join(root, 'scripts/collect-agent-output.sh'), work, join(work, '.git'), dir],
+        { cwd: work, encoding: 'utf8' },
+      )
+      expect(collected).toContain('No usable result file')
+      expect(readFileSync(join(dir, 'changes.patch'), 'utf8')).toContain(content)
       writeFileSync(file, 'unstaged')
       const log = execFileSync(
         process.execPath,

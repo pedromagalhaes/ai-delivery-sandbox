@@ -70,7 +70,12 @@ bounds output and accounts for cached input and output using the
 The pinned GPT-5.4 mini rates per million tokens are USD 0.75 for input,
 USD 0.075 for cached input and USD 4.50 for output. Reservations assume
 uncached input. The model and rates are defined together in the registry.
-The proxy stops on missing final usage or upstream failure. Review the prices on
+The proxy stops on missing final usage or ambiguous upstream failure.
+Across analysis and implementation it may retry one request once, before
+the final turn, on a connection refusal or temporary DNS failure, or on
+a single transient failure event with explicit zero usage and empty output.
+The retry counts against the request limit and shares the original deadline,
+body and reservation. HTTP errors, partial output and unknown costs stop delivery. Review the prices on
 model changes. Estimates cannot guarantee the provider invoice or refund
 an in-flight request. Set provider-level limits separately.
 
