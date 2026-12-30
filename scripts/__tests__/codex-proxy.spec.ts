@@ -356,7 +356,7 @@ it('recognizes an SSE error even without a JSON type', async () => {
   ])
 })
 
-async function checkFailure(httpStatus: number | null, payload: string) {
+async function checkFailure(httpStatus: number | null, payload: string, maxRequests = 4) {
   const request = vi.fn<typeof fetch>(async () => {
     if (httpStatus === null) throw new Error('private network details')
     return new Response(httpStatus === 204 ? null : payload, {
@@ -366,7 +366,7 @@ async function checkFailure(httpStatus: number | null, payload: string) {
     })
   })
   const log = vi.fn<(event: Record<string, unknown>) => void>()
-  const proxy = createCodexProxy({ apiKey: 'fixture', maxUsd: 1, maxRequests: 4, request, log })
+  const proxy = createCodexProxy({ apiKey: 'fixture', maxUsd: 1, maxRequests, request, log })
   await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
   try {
     const url = 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port + '/v1/responses'
@@ -614,3 +614,72 @@ it.each([31868, 40000])(
     }
   },
 )
+
+const rejection = {
+  status: 'failed',
+  error: { code: 'server_error', message: 'private' },
+  output: [],
+  usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+}
+const failedStream = (response: unknown) =>
+  'data: ' + JSON.stringify({ type: 'response.failed', response }) + '\n\n'
+
+it('reports allowlisted nested errors without retaining provider text', async () => {
+  const calls = await checkFailure(
+    200,
+    'data: {"type":"error","code":"private","error":{"type":"invalid_encrypted_content","message":"private"}}\n\n',
+  )
+  expect(calls[0]?.[0]).toMatchObject({
+    category: 'response_error',
+    reason: 'invalid_encrypted_content',
+  })
+  expect(JSON.stringify(calls)).not.toContain('private')
+})
+
+it('stops without retry on partial, ambiguous or potentially billable responses', async () => {
+  for (const payload of [
+    failedStream({ ...rejection, usage: null }),
+    failedStream({ ...rejection, usage: { ...rejection.usage, input_tokens: 1 } }),
+    failedStream({ ...rejection, output: [{}] }),
+    failedStream({ ...rejection, error: { code: 'rate_limit_exceeded' } }),
+    'data: {"type":"response.created"}\n\n' + failedStream(rejection),
+    'data: {"type":"error","message":"private"}\n\n',
+    'data: {broken response.failed',
+  ])
+    expect(await checkFailure(200, payload)).toHaveLength(1)
+  expect(await checkFailure(200, failedStream(rejection), 1)).toHaveLength(1)
+})
+
+it.each(['connection', 'zero_usage', 'exhausted'])('bounds recovery for %s', async (mode) => {
+  const request = vi.fn<typeof fetch>(async () => new Response(failedStream(rejection)))
+  if (mode === 'connection')
+    request.mockRejectedValueOnce(new Error('private', { cause: { code: 'EAI_AGAIN' } }))
+  else request.mockResolvedValueOnce(new Response(failedStream(rejection)))
+  request.mockResolvedValueOnce(new Response(event))
+  const log = vi.fn<(event: Record<string, unknown>) => void>()
+  const proxy = createCodexProxy({
+    apiKey: 'fixture',
+    maxUsd: 0.25,
+    maxRequests: mode === 'exhausted' ? 2 : 5,
+    request,
+    log,
+  })
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const url = 'http://127.0.0.1:' + (proxy.address() as AddressInfo).port + '/v1/responses'
+    const post = () => fetch(url, { method: 'POST', body: JSON.stringify(body) })
+    expect(await (await post()).text()).toBe(event)
+    expect(request.mock.calls[0]?.[1]?.body).toBe(request.mock.calls[1]?.[1]?.body)
+    expect(request.mock.calls[0]?.[1]?.signal).toBe(request.mock.calls[1]?.[1]?.signal)
+    expect(log.mock.calls[0]?.[0]).toMatchObject({
+      request: 1,
+      retry: mode === 'connection' ? mode : 'zero_usage',
+      spentUsd: 0.0011325,
+    })
+    expect((await post()).status).toBe(mode === 'exhausted' ? 429 : 502)
+    expect(request).toHaveBeenCalledTimes(mode === 'exhausted' ? 2 : 3)
+    expect(JSON.stringify(log.mock.calls)).not.toContain('private')
+  } finally {
+    proxy.close()
+  }
+})

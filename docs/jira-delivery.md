@@ -165,6 +165,20 @@ cover the conservative input estimate and minimum output allowance. That
 request never reached the provider. Only metered requests count towards
 cost. Do not upload the agent log or request bodies for debugging.
 
+When the Codex step or result processing fails, inspect the job summary
+and the seven-day `codex-interruption` artifact. Confirmed spend covers only
+the verified prefix of completed requests. The whole claim stays reserved,
+including the confirmed amount. Missing evidence never releases funds.
+Cancellation or a lost runner can prevent collection.
+
+A technical interruption during implementation can leave a review candidate.
+The runner collects a nonempty diff from the original workspace and checks
+the staged index before allowing a one-day `review-only-patch` artifact for
+R0 through R2. Inspect the independent gate and test results before review.
+A refusal, invalid accounting or failed analysis cannot qualify. The agent
+job remains failed. The candidate cannot trigger publication or Jira sync.
+Never rerun the workflow to retrieve a lost workspace.
+
 ## Boundaries and results
 
 The sandbox supplies the scripts, policy and commands. The pinned checkout

@@ -227,6 +227,7 @@ jobs:
       decision: ${{ steps.result.outputs.decision }}
       metrics: ${{ steps.result.outputs.metrics }}
       artifact: ${{ steps.patch.outputs.artifact-id }}
+      recovered: ${{ steps.recovery.outputs.candidate }}
       preflight: ${{ steps.preflight.outputs.level }}
       blocked_rules: ${{ steps.preflight.outputs.blocked_rules }}
     steps:
@@ -287,7 +288,8 @@ jobs:
       - name: Apply the reviewed manual change without a model
         if: inputs.manual_qa
         run: node pipeline/scripts/manual-qa-cli.ts
-      - name: Run the sealed agent
+      - id: sealed
+        name: Run the sealed agent
         if: ${{ !inputs.manual_qa }}
         env:
           ANTHROPIC_API_KEY: ${{ needs.access.outputs.agent == 'claude-code' && secrets.ANTHROPIC_API_KEY || '' }}
@@ -303,8 +305,31 @@ jobs:
         run: |
           bash pipeline/scripts/collect-agent-output.sh work "$RUNNER_TEMP/shadow.git" "$RUNNER_TEMP/agent-output"
           node pipeline/scripts/jira-delivery-cli.ts result
+      - id: interruption
+        if: failure() && !cancelled() && needs.access.outputs.agent == 'codex' && !inputs.manual_qa && (steps.sealed.outcome == 'failure' || steps.result.outcome == 'failure')
+        env:
+          RESERVED_USD: ${{ needs.access.outputs.budget }}
+        run: node pipeline/scripts/codex-interruption.ts
+      - name: Preserve aggregate failure accounting
+        if: failure() && !cancelled() && steps.interruption.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: codex-interruption
+          path: ${{ runner.temp }}/codex-interruption.json
+          retention-days: 7
+          if-no-files-found: error
+      - id: recovery
+        if: failure() && !cancelled() && steps.sealed.outcome == 'failure' && steps.interruption.outcome == 'success' && steps.interruption.outputs.recover == 'true'
+        run: |
+          set -euo pipefail
+          bash pipeline/scripts/collect-agent-output.sh work "$RUNNER_TEMP/shadow.git" "$RUNNER_TEMP/agent-output" >/dev/null 2>&1
+          if test -s "$RUNNER_TEMP/agent-output/changes.patch"; then
+            echo "candidate=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: preflight
-        if: steps.result.outputs.decision == 'implement'
+        if: >-
+          !cancelled() && ((success() && steps.result.outputs.decision == 'implement') ||
+          (failure() && steps.recovery.outcome == 'success' && steps.recovery.outputs.candidate == 'true'))
         env:
           GIT_DIR: ${{ runner.temp }}/shadow.git
           GIT_WORK_TREE: ${{ github.workspace }}/work
@@ -318,17 +343,21 @@ jobs:
           if [[ "$MANUAL_QA" == true ]]; then test "$level" = R0; fi
           echo "level=$level" >> "$GITHUB_OUTPUT"
       - id: patch
-        if: contains(fromJSON('["R0","R1","R2"]'), steps.preflight.outputs.level)
+        if: contains(fromJSON('["R0","R1","R2"]'), steps.preflight.outputs.level) && !cancelled() && steps.preflight.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: target-patch
+          name: ${{ steps.recovery.outputs.candidate == 'true' && 'review-only-patch' || 'target-patch' }}
           path: ${{ runner.temp }}/agent-output/changes.patch
           retention-days: 1
           if-no-files-found: error
 
   gate:
     needs: [access, agent]
-    if: needs.agent.outputs.decision == 'implement' && contains(fromJSON('["R0","R1","R2"]'), needs.agent.outputs.preflight)
+    if: >-
+      !cancelled() && needs.access.result == 'success' && needs.agent.outputs.artifact != '' &&
+      ((needs.agent.result == 'success' && needs.agent.outputs.decision == 'implement') ||
+      (needs.agent.result == 'failure' && needs.agent.outputs.recovered == 'true')) &&
+      contains(fromJSON('["R0","R1","R2"]'), needs.agent.outputs.preflight)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -381,7 +410,9 @@ jobs:
 
   checks:
     needs: [access, agent, gate]
-    if: contains(fromJSON('["R0","R1","R2"]'), needs.gate.outputs.level)
+    if: >-
+      !cancelled() && needs.gate.result == 'success' &&
+      contains(fromJSON('["R0","R1","R2"]'), needs.gate.outputs.level)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:

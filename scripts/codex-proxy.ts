@@ -7,6 +7,7 @@ import {
   workingBudget,
 } from './codex-budget.ts'
 import { refusals } from './codex-refusals.ts'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'node:http'
 import { agentProfile, codexModel } from './agent-profiles.ts'
 import { tools } from './workspace-tools.ts'
@@ -219,7 +220,24 @@ const safeReasons = new Set([
   'rate_limit_exceeded',
   'model_not_found',
   'server_error',
+  'internal_server_error',
+  'service_unavailable',
+  'overloaded',
+  'request_timeout',
+  'invalid_request',
+  'invalid_value',
+  'unsupported_parameter',
+  'invalid_parameter',
+  'invalid_encrypted_content',
+  'invalid_prompt',
+  'rate_limit_error',
+  'model_overloaded',
+  'insufficient_permissions',
 ])
+
+function safeReason(...values: unknown[]) {
+  return values.find((value) => typeof value === 'string' && safeReasons.has(value))
+}
 
 export class StreamFailure extends Error {
   category: 'response_failed' | 'response_incomplete' | 'response_error'
@@ -247,11 +265,23 @@ function codexUsage(stream: string) {
     if (!line.startsWith('data:') || line.slice(5).trim() === '[DONE]') continue
     const event = JSON.parse(line.slice(5))
     if (event.type === 'response.failed' || eventName === 'response.failed')
-      throw new StreamFailure('response_failed', event.response?.error?.code)
+      throw new StreamFailure(
+        'response_failed',
+        safeReason(event.response?.error?.code, event.response?.error?.type, event.error?.code),
+      )
     if (event.type === 'response.incomplete' || eventName === 'response.incomplete')
       throw new StreamFailure('response_incomplete', event.response?.incomplete_details?.reason)
     if (event.type === 'error' || eventName === 'error')
-      throw new StreamFailure('response_error', event.code ?? event.error?.code)
+      throw new StreamFailure(
+        'response_error',
+        safeReason(
+          event.code,
+          event.error?.code,
+          event.error?.type,
+          event.response?.error?.code,
+          event.response?.error?.type,
+        ),
+      )
     if (event.type !== 'response.completed') continue
     const usage = event.response?.usage
     const input = usage?.input_tokens
@@ -293,6 +323,32 @@ export function httpCategory(status: number) {
   }
 }
 
+// Only retry an explicit zero-usage rejection with no partial output.
+function unspentRejection(stream: string) {
+  const lines = stream.trim().split(/\r?\n/)
+  if (lines.length === 2 && lines[0]?.trim() === 'event: response.failed') lines.shift()
+  if (lines.length !== 1 || !lines[0]?.startsWith('data:')) return false
+  if (!lines[0].includes('response.failed')) return false
+  const event = JSON.parse(lines[0].slice(5))
+  const response = event?.response
+  const usage = response?.usage
+  return (
+    event?.type === 'response.failed' &&
+    response?.status === 'failed' &&
+    event.error == null &&
+    event.code == null &&
+    (response.error?.type == null || response.error.type === 'server_error') &&
+    (usage?.output_tokens_details?.reasoning_tokens ?? 0) === 0 &&
+    ['server_error', 'service_unavailable', 'model_overloaded'].includes(response.error?.code) &&
+    Array.isArray(response.output) &&
+    response.output.length === 0 &&
+    usage?.input_tokens === 0 &&
+    usage.output_tokens === 0 &&
+    usage.total_tokens === 0 &&
+    (usage.input_tokens_details?.cached_tokens ?? 0) === 0
+  )
+}
+
 interface Options {
   apiKey: string
   maxUsd: number
@@ -320,6 +376,7 @@ export function createCodexProxy({
   const samples: UsageSample[] = []
   let spent = 0
   let served = 0
+  let retries = 0
   const reported = new Set<string>()
   let busy = false
   let stopped = false
@@ -340,7 +397,7 @@ export function createCodexProxy({
       return refuse('route_or_encoding')
     if (stopped) return reject(429)
     if (busy) return refuse('busy')
-    if (served >= maxRequests) return refuse('request_limit')
+    if (served + retries >= maxRequests) return refuse('request_limit')
     if (spent >= maxUsd) return refuse('budget_limit')
     busy = true
     let sent = false
@@ -367,32 +424,60 @@ export function createCodexProxy({
       timeout = AbortSignal.timeout(180000)
       sent = true
       served++
-      const upstream = await request('https://api.openai.com/v1/responses', {
-        method: 'POST',
-        redirect: 'error',
-        signal: timeout,
-        headers: {
-          authorization: 'Bearer ' + apiKey,
-          'content-type': 'application/json',
-          accept: 'text/event-stream',
-        },
-        body,
-      })
-      httpStatus = upstream.status
-      category = upstream.ok ? 'empty_response' : httpCategory(httpStatus)
-      if (!upstream.ok || !upstream.body) throw new Error('Upstream refused')
-      category = 'stream_error'
-      const parts: Buffer[] = []
-      let length = 0
-      for await (const chunk of upstream.body) {
-        length += chunk.byteLength
-        if (length > 8 * 1024 * 1024) {
-          category = 'response_too_large'
-          throw new Error('Response too large')
+      const signal = timeout
+      const send = async () => {
+        httpStatus = null
+        category = 'network'
+        const upstream = await request('https://api.openai.com/v1/responses', {
+          method: 'POST',
+          redirect: 'error',
+          signal,
+          headers: {
+            authorization: 'Bearer ' + apiKey,
+            'content-type': 'application/json',
+            accept: 'text/event-stream',
+          },
+          body,
+        })
+        httpStatus = upstream.status
+        category = upstream.ok ? 'empty_response' : httpCategory(httpStatus)
+        if (!upstream.ok || !upstream.body) throw new Error('Upstream refused')
+        category = 'stream_error'
+        const parts: Buffer[] = []
+        let length = 0
+        for await (const chunk of upstream.body) {
+          length += chunk.byteLength
+          if (length > 8 * 1024 * 1024) {
+            category = 'response_too_large'
+            throw new Error('Response too large')
+          }
+          parts.push(Buffer.from(chunk))
         }
-        parts.push(Buffer.from(chunk))
+        return Buffer.concat(parts)
       }
-      const stream = Buffer.concat(parts)
+      let stream: Buffer
+      let retry: 'connection' | 'zero_usage' | undefined
+      const canRetry = retries === 0 && served < maxRequests && !finish
+      try {
+        stream = await send()
+        category = 'invalid_usage'
+        if (canRetry && unspentRejection(stream.toString('utf8'))) retry = 'zero_usage'
+      } catch (error) {
+        const cause = (error as { cause?: { code?: string } })?.cause
+        if (
+          !canRetry ||
+          httpStatus !== null ||
+          !['EAI_AGAIN', 'ECONNREFUSED'].includes(cause?.code ?? '')
+        )
+          throw error
+        retry = 'connection'
+        stream = Buffer.alloc(0)
+      }
+      if (retry) {
+        retries++
+        await delay(500, undefined, { signal })
+        stream = await send()
+      }
       category = 'invalid_usage'
       const usage = codexUsage(stream.toString('utf8'))
       category = 'proxy_error'
@@ -410,6 +495,7 @@ export function createCodexProxy({
         model,
         request: served,
         ...usage,
+        ...(retry && { retry }),
         reservedInputTokens: reservedInputTokens(metrics.requestBytes),
         estimatedInputTokens,
         availableMicroUsd,
@@ -432,6 +518,7 @@ export function createCodexProxy({
         const failure = error instanceof StreamFailure ? error : undefined
         log({
           stopped: true,
+          ...(retries && { retries }),
           request: served,
           httpStatus,
           category: failure?.category ?? (timeout?.aborted ? 'timeout' : category),
