@@ -1,0 +1,106 @@
+name: Review delivery budget
+on:
+  workflow_call:
+    inputs:
+      issue_key:
+        description: Jira issue key
+        type: string
+        required: true
+      delivery_run:
+        description: Failed delivery run ID
+        type: string
+        required: true
+      confirmed:
+        description: Confirmed spend in micro-USD rounded up
+        type: string
+        required: true
+      ceiling:
+        description: Verified total upper bound in micro-USD including confirmed usage
+        type: string
+        required: true
+      evidence_sha256:
+        description: SHA-256 of private provider evidence
+        type: string
+        required: true
+    secrets:
+      AI_AGENT_APP_PRIVATE_KEY:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: jira-delivery-${{ inputs.issue_key }}
+  cancel-in-progress: false
+
+env:
+  JIRA_KEY: ${{ inputs.issue_key }}
+  DELIVERY_RUN: ${{ inputs.delivery_run }}
+  CONFIRMED: ${{ inputs.confirmed }}
+  CEILING: ${{ inputs.ceiling }}
+  EVIDENCE_SHA256: ${{ inputs.evidence_sha256 }}
+
+jobs:
+  preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/controller
+        if: job.workflow_repository != github.repository
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: node scripts/reconcile-cli.ts preview
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+  apply:
+    needs: preview
+    environment: budget-review
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require immutable workflow identity
+        working-directory: ${{ github.workspace }}
+        env:
+          ENGINE: ${{ job.workflow_repository }}
+          REVISION: ${{ job.workflow_sha }}
+        run: test -n "$ENGINE" && [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/controller
+        if: job.workflow_repository != github.repository
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ vars.AI_AGENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - run: node scripts/reconcile-cli.ts apply
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}

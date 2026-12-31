@@ -411,3 +411,42 @@ For a scope refusal, inspect `scopePhase` (analysis or implementation) and
 `policy_repository_rule`. These codes describe the agent's decision. Confirm
 actual policy enforcement separately against the gate result. Keep free-form
 ticket text and agent explanations out of public diagnostics.
+
+## Manual reconciliation of an interrupted delivery
+
+Install all seven pinned callers together. On the controller, protect the
+`budget-review` environment with the configured human operator as required
+reviewer, restrict it to the protected default branch and disable bypass.
+The operator must be able to review their own dispatch. Keep the existing
+App-only write rules on `run-log`. No provider or Jira secret is required.
+
+1. Check the original delivery run, ticket and approval. Only a completed
+   failed first attempt with a positive explicit reservation and no final
+   record qualifies. Keep the full hold for missing or ambiguous evidence.
+2. Collect private, settled provider evidence covering every request, including
+   interrupted requests. Check project, model, UTC interval and attribution.
+   A rounded dashboard total alone is insufficient. Keep the original privately
+   for audit. Use its SHA-256 digest in lowercase hexadecimal. Never paste the
+   file, raw logs, billing identifiers or credentials into Actions.
+3. Dispatch **Review delivery budget** on the controller default branch.
+   Supply the issue key, original run ID, confirmed positive spend and a
+   conservative upper bound for the entire run, both rounded up to integer
+   micro-USD (one USD equals 1,000,000 units), and the evidence digest.
+   The ceiling must cover confirmed spend and cannot exceed the reservation.
+   Escalate discrepancies outside the workflow and retain the hold.
+4. Inspect the preview. The operator must independently verify both amounts
+   and the digest against the private evidence. The workflow cannot verify
+   the invoice. Approve only the `budget-review` deployment with the exact
+   confirmation string from the preview as the entire review comment.
+   Otherwise reject it. A new dispatch requires a new confirmation.
+5. Check the new `reconciliations/<delivery-run>.json` on `run-log` and
+   the linked review run ID. The receipt binds the original claim blob,
+   base commit, ticket, transition, amounts, evidence digest and operator.
+   Git history timestamps the write. The original reservation remains intact.
+   A conflicting final record or malformed receipt blocks further delivery.
+
+The cumulative budget counts the full approved ceiling once. For example,
+a 250,000-unit ticket with one reconciled 130,000-unit ceiling and no other
+charges or holds has 120,000 units available. This process never starts an
+agent or renews an approval. A subsequent delivery still needs a fresh human
+Jira transition and passes the normal authorization and budget checks.

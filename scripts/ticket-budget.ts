@@ -1,3 +1,4 @@
+import { reviewedCost, type Reservation } from './reconciliation.ts'
 import { codexModel } from './agent-profiles.ts'
 import { validKey } from './jira.ts'
 import { platform } from './platform.ts'
@@ -31,7 +32,7 @@ async function get(path: string, token: string, raw = false) {
 }
 
 // Delivery concurrency serializes claims by Jira key, independently of target and agent.
-export async function ticketBudget(key: string, token: string) {
+async function history(key: string, token: string) {
   if (!validKey(key) || !token) invalid()
   const snapshot = await get('trees/run-log?recursive=1', token)
   if (snapshot?.truncated !== false || !Array.isArray(snapshot.tree)) invalid()
@@ -55,6 +56,8 @@ export async function ticketBudget(key: string, token: string) {
   const prefix = 'approvals/' + key + '-'
   const limit = Math.round(platform.perTicketUsd * units)
   const seen = new Set<string>()
+  const pending: Reservation[] = []
+  const reviews = new Set<string>()
   let spent = 0
   let held = 0
   for (const [path, entry] of entries) {
@@ -77,7 +80,27 @@ export async function ticketBudget(key: string, token: string) {
     const manual = entries.get('manual-qa/' + runId + '-1.json')
     if (paid && manual) invalid()
     const record = paid ?? manual
+    const receipt = entries.get('reconciliations/' + runId + '.json')
+    if (receipt && (record || !reservedMicroUsd)) invalid()
     if (!record) {
+      if (reservedMicroUsd) {
+        const claim = {
+          ticket: key,
+          change: path.slice(prefix.length, -5),
+          runId,
+          baseSha,
+          claimSha: entry.sha,
+          reservedMicroUsd,
+        }
+        if (receipt) {
+          const review = await read(receipt)
+          if (reviews.has(review?.reviewRun)) invalid()
+          spent += reviewedCost(claim, review)
+          reviews.add(review.reviewRun)
+          continue
+        }
+        pending.push(claim)
+      }
       held += reserved
       continue
     }
@@ -112,6 +135,18 @@ export async function ticketBudget(key: string, token: string) {
     spent += Math.ceil(result.costUsd * units)
   }
   const available = Math.min(Math.round(platform.perRunUsd * units), limit - spent - held)
+  return { spent, held, available, pending }
+}
+
+export async function pendingReservation(key: string, token: string, runId: string) {
+  const { pending } = await history(key, token)
+  const claim = pending.find((item) => item.runId === runId)
+  if (!claim) throw new Error('No matching outstanding paid reservation')
+  return claim
+}
+
+export async function ticketBudget(key: string, token: string) {
+  const { spent, held, available } = await history(key, token)
   if (available <= 0) throw new Error('Ticket budget exhausted or fully reserved')
   return { spent, held, available }
 }
