@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { ticketBudget } from '../ticket-budget.ts'
+import { adjustment, confirmation } from '../reconciliation.ts'
+import { reconcile } from '../reconcile-cli.ts'
+import { pendingReservation, ticketBudget } from '../ticket-budget.ts'
 import { parsePlatform, platform } from '../platform.ts'
 import { codexModel } from '../agent-profiles.ts'
 
@@ -106,4 +108,149 @@ it('feeds both limits from the same serialized approval reservation', () => {
   expect(workflow).toContain('budget: ${{ steps.reserve.outputs.budget }}')
   for (const name of ['AGENT_MAX_BUDGET_USD', 'AGENT_PROXY_MAX_USD'])
     expect(workflow).toContain(name + ': ${{ needs.access.outputs.budget }}')
+})
+
+const receipt = adjustment(
+  { ticket: key, change: '1', ...claim, claimSha: '1'.padStart(40, '0') },
+  '99',
+  82483,
+  130000,
+  'b'.repeat(64),
+)
+const pending = { 'approvals/NAU-15-1.json': claim }
+const path = 'reconciliations/12.json'
+
+it('charges the entire approved ceiling once and preserves the cumulative cap', async () => {
+  history({ ...pending, [path]: receipt })
+  expect(await reserve()).toEqual({ spent: 130000, held: 0, available: 120000 })
+  await expect(pendingReservation(key, 'mock', '12')).rejects.toThrow('No matching')
+  history({
+    ...pending,
+    [path]: receipt,
+    'approvals/NAU-15-2.json': { ...claim, runId: '14', reservedMicroUsd: 120000 },
+  })
+  await expect(reserve()).rejects.toThrow('exhausted')
+})
+
+it.each([
+  { claimSha: 'c'.repeat(40) },
+  { ticket: 'NAU-16' },
+  { change: '2' },
+  { runId: '11' },
+  { operator: 'other' },
+  { reviewRun: '12' },
+  { confirmedMicroUsd: 0 },
+  { ceilingMicroUsd: 82482 },
+  { ceilingMicroUsd: 250001 },
+  { ceilingMicroUsd: 100000.1 },
+  { evidenceSha256: 'private' },
+])('rejects invalid adjustment %j', async (override) => {
+  history({ ...pending, [path]: { ...receipt, ...override } })
+  await expect(reserve()).rejects.toThrow(/reconciliation/)
+})
+
+it('never reconciles manual, legacy or completed runs', async () => {
+  for (const files of [
+    { 'runs/12-1.json': run },
+    { 'manual-qa/12-1.json': run },
+    { 'approvals/NAU-15-1.json': { baseSha, runId: '12' } },
+    { 'approvals/NAU-15-1.json': { ...claim, reservedMicroUsd: 0 } },
+  ]) {
+    history({ ...pending, ...files, [path]: receipt })
+    await expect(reserve()).rejects.toThrow('Unverifiable')
+  }
+})
+
+const installed = parsePlatform(readFileSync('nau.platform.yml', 'utf8'))
+const context = {
+  GITHUB_REPOSITORY: installed.repository,
+  GITHUB_ACTOR: installed.operator,
+  GITHUB_RUN_ATTEMPT: '1',
+  GITHUB_REF: 'refs/heads/' + installed.defaultBranch,
+  GITHUB_EVENT_NAME: 'workflow_dispatch',
+  GITHUB_RUN_ID: '99',
+  DELIVERY_RUN: '12',
+  JIRA_KEY: key,
+  GITHUB_TOKEN: 'fixture',
+  APP_TOKEN: 'fixture',
+  APP_SLUG: platform.appSlug,
+  CONFIRMED: '82483',
+  CEILING: '130000',
+  EVIDENCE_SHA256: receipt.evidenceSha256,
+}
+const original = {
+  id: 12,
+  repository: { full_name: platform.repository },
+  path: '.github/workflows/jira-delivery.yml',
+  event: 'workflow_dispatch',
+  head_branch: platform.defaultBranch,
+  actor: { login: platform.operator },
+  run_attempt: 1,
+  status: 'completed',
+  conclusion: 'failure',
+}
+const approval = {
+  state: 'approved',
+  comment: confirmation(receipt),
+  user: { login: platform.operator },
+  environments: [{ name: 'budget-review' }],
+}
+function mockReview(reviews: unknown[], source = original, status = 201) {
+  const request = history(pending)
+  const base = request.getMockImplementation()!
+  request.mockImplementation(async (url, options) => {
+    if (url.endsWith('/actions/runs/12')) return Response.json(source)
+    if (url.endsWith('/branches/run-log')) return Response.json({ protected: true })
+    if (url.endsWith('/99/approvals')) return Response.json(reviews)
+    if (options.method === 'PUT') return new Response(null, { status })
+    return base(url, options)
+  })
+  return request
+}
+it('previews without writes and creates only the approved receipt without an overwrite SHA', async () => {
+  const request = mockReview([approval])
+  expect(await reconcile(context, false)).toEqual({ receipt, code: approval.comment })
+  expect(request.mock.calls.some(([, init]) => init.method === 'PUT')).toBe(false)
+  await reconcile(context, true)
+  const writes = request.mock.calls.filter(([, init]) => init.method === 'PUT')
+  expect(writes).toHaveLength(1)
+  const [url, init] = writes[0]!
+  expect(url).toBe('https://api.github.com/repos/' + platform.repository + '/contents/' + path)
+  const data = JSON.parse(String(init.body))
+  expect(data.branch).toBe('run-log')
+  expect(data.sha).toBeUndefined()
+  expect(JSON.parse(Buffer.from(data.content, 'base64').toString())).toEqual(receipt)
+  mockReview([approval], original, 422)
+  await expect(reconcile(context, true)).rejects.toThrow('not created')
+})
+
+it('requires a completed failure, trusted actor and unique approval of this exact preview', async () => {
+  for (const reviews of [
+    [],
+    [approval, approval],
+    [{ ...approval, state: 'rejected' }],
+    [{ ...approval, user: { login: 'other' } }],
+    [{ ...approval, environments: [{ name: 'jira-sync' }] }],
+  ]) {
+    const request = mockReview(reviews)
+    await expect(reconcile(context, true)).rejects.toThrow('approval')
+    expect(request.mock.calls.some(([, init]) => init.method === 'PUT')).toBe(false)
+  }
+  mockReview([approval])
+  await expect(reconcile({ ...context, CEILING: '120000' }, true)).rejects.toThrow('approval')
+  await expect(reconcile({ ...context, GITHUB_RUN_ATTEMPT: '2' }, true)).rejects.toThrow('operator')
+  mockReview([approval], { ...original, conclusion: 'success' })
+  await expect(reconcile(context, true)).rejects.toThrow('Unverified')
+})
+
+it('isolates the write job and serializes reconciliation with delivery', () => {
+  const workflow = readFileSync('.github/workflows/jira-reconcile.yml', 'utf8')
+  const caller = readFileSync('controller/workflows/jira-reconcile.yml', 'utf8')
+  expect(workflow).toContain('group: jira-delivery-${{ inputs.issue_key }}')
+  expect(workflow).toContain('needs: preview\n    environment: budget-review')
+  expect(workflow.split('  apply:')[0]).not.toContain('permission-contents: write')
+  expect(workflow).toContain('repositories: ${{ github.event.repository.name }}')
+  expect(workflow + caller).not.toMatch(
+    /OPENAI_API_KEY|ANTHROPIC_API_KEY|JIRA_API_TOKEN|secrets: inherit|run-agent/,
+  )
 })

@@ -1,0 +1,41 @@
+name: Review delivery budget
+on:
+  workflow_dispatch:
+    inputs:
+      issue_key:
+        description: Jira issue key
+        type: string
+        required: true
+      delivery_run:
+        description: Failed delivery run ID
+        type: string
+        required: true
+      confirmed:
+        description: Confirmed spend in micro-USD rounded up
+        type: string
+        required: true
+      ceiling:
+        description: Verified total upper bound in micro-USD including confirmed usage
+        type: string
+        required: true
+      evidence_sha256:
+        description: SHA-256 of private provider evidence
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  nau:
+    name: NAU
+    uses: pedromagalhaes/ai-delivery-sandbox/.github/workflows/jira-reconcile.yml@ENGINE_REVISION
+    with:
+      issue_key: ${{ inputs.issue_key }}
+      delivery_run: ${{ inputs.delivery_run }}
+      confirmed: ${{ inputs.confirmed }}
+      ceiling: ${{ inputs.ceiling }}
+      evidence_sha256: ${{ inputs.evidence_sha256 }}
+    secrets:
+      AI_AGENT_APP_PRIVATE_KEY: ${{ secrets.AI_AGENT_APP_PRIVATE_KEY }}

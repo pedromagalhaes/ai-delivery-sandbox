@@ -306,7 +306,7 @@ The NAU engine currently lives in ai-delivery-sandbox. Generate a fresh controll
 node scripts/controller.ts create ../nau-controller-template
 ```
 
-The destination must be new. For upgrades generate into a new directory and review all six workflows together before replacing the installed workflows by pull request. Never overwrite the installation settings or layouts. GitHub does not update repositories created from a template automatically.
+The destination must be new. For upgrades generate into a new directory and review all seven workflows together before replacing the installed workflows by pull request. Never overwrite the installation settings or layouts. GitHub does not update repositories created from a template automatically.
 
 Use GitHub.com and permit the pinned reusable workflows and their pinned actions. Each job loads the engine at job.workflow_sha and reads only committed platform and named layout data from the caller at github.sha. The caller stays responsible for repository identity, secrets, run-log and approvals. Intake and delivery must use the same controller commit. Protected Jira sync secrets stay in the caller's jira-sync environment. Run the read-only validation before configuring secrets. A green template check alone does not verify installed permissions.
 

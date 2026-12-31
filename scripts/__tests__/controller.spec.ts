@@ -35,7 +35,7 @@ it('passes the protected Jira credentials only to the sync job', () => {
 it('pins every entry point without inheriting secrets or caller code', () => {
   expect(() => callers('main')).toThrow('full engine commit')
   const files = callers(sha)
-  expect(files).toHaveLength(6)
+  expect(files).toHaveLength(7)
   for (const { path, text } of files.filter((f) => f.path.includes('jira-'))) {
     expect(text).not.toContain('secrets: inherit')
     expect(text).not.toContain('ENGINE_REVISION')
